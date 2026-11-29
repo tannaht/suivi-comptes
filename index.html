@@ -72,11 +72,11 @@ svg text{fill:var(--tx3);font-size:10px}
 (function (root) {
   'use strict';
   const C = {};
-  C.VERSION = '1.0.1';
+  C.VERSION = '1.2';
   C.VERSIONS = [
     { v: '1.0', date: '29/11/2026', notes: "Première version : Accueil, Dépenses, Prévision, Bilan, Réglages · import CSV Revolut et OFX/CSV Banque Pop · comparaison saisies / relevé · export Excel · sauvegarde Drive · liste d'envies 48 h." },
     { v: '1.0.1', date: '29/11/2026', notes: 'Deux boutons d\'import séparés : relevé Banque Populaire et relevé Revolut, avec message clair si le fichier ne correspond pas à la banque choisie.' },
-    { v: '1.1', date: 'à venir', notes: 'Bilan peaufiné · analyse Claude (payante, en doré).' }
+    { v: '1.2', date: '29/11/2026', notes: "Bilan hebdo du lundi (imports, analyse de la semaine, charges restantes, prévision avec simulateur et virement appliqué) · Accueil simplifié avec camembert Mois / Semaine / Jour · Réglages repliables, charges fixes avec montant cible, règles de tri regroupées par enveloppe · Livret A et réserve masqués." }
   ];
 
   /* ---------- Dates ---------- */
@@ -130,13 +130,13 @@ svg text{fill:var(--tx3);font-size:10px}
         ['INTERMARCHE', 'nour'], ['MONOPRIX', 'nour'], ['FRANPRIX', 'nour'], ['PICARD', 'nour'], ['BOULANGERIE', 'nour'], ['GRAND FRAIS', 'nour'],
         ['TOTAL ACCESS', 'tran'], ['ESSO', 'tran'], ['SHELL', 'tran'], ['STATION', 'tran'], ['PEAGE', 'tran'], ['SANEF', 'tran'], ['APRR', 'tran']
       ].map(r => ({ motif: r[0], env: r[1] })),
-      api: { credit: 0, limiteSemaine: 0.5 }
+      api: { credit: 0, limiteSemaine: 0.5 }, fixesCamembert: true, budgetJour: 15
     },
     soldes: {
       bp: { montant: 0, date: '2026-01-01', source: 'à renseigner' }, rev: { montant: 0, date: '2026-01-01', source: 'à renseigner' },
       res: { montant: 0, date: '2026-01-01', source: 'à renseigner' }, livA: { montant: 0, date: '2026-01-01', source: 'à renseigner' }, esp: { montant: 0, date: '2026-01-01', source: '' }
     },
-    ops: [], envies: [], comparaisons: [], derniereSauvegarde: null, enviesAbandonnees: 0
+    ops: [], envies: [], comparaisons: [], derniereSauvegarde: null, enviesAbandonnees: 0, virementsSemaine: {}, bilans: {}, derniersImports: {}
   });
 
   C.migrate = s => { const d = C.defaultState(); if (!s || typeof s !== 'object') return d; for (const k in d) if (!(k in s)) s[k] = d[k]; for (const k in d.settings) if (!(k in s.settings)) s.settings[k] = d.settings[k]; return s; };
@@ -195,6 +195,7 @@ svg text{fill:var(--tx3);font-size:10px}
     const s = S.soldes[compteId]; if (!s) return 0;
     let v = s.montant; const t = C.today();
     S.ops.filter(o => o.compte === compteId && o.source === 'manuel' && !o.rapproche && !o.supprime && o.date > s.date && o.date <= t).forEach(o => { v += o.montant; });
+    S.ops.filter(o => o.compte === compteId && o.source === 'import' && o.statut === 'attente' && !o.supprime).forEach(o => { v += o.montant; });
     S.settings.fixes.filter(f => f.compte === compteId).forEach(f => {
       for (let d = C.addDays(s.date, 1); d <= t; d = C.addDays(d, 1)) if (Number(d.slice(8)) === Math.min(f.jour, C.dim(d)) && !C.fixeVu(S, f, d.slice(0, 7))) v -= f.montant;
     });
@@ -211,7 +212,7 @@ svg text{fill:var(--tx3);font-size:10px}
       const jm = Number(d.slice(8)), dim = C.dim(d), ev = [];
       st.fixes.forEach(f => { if (jm === Math.min(f.jour, dim) && !C.fixeVu(S, f, d.slice(0, 7))) { if (f.compte === 'bp') bp -= f.montant; else if (f.compte === 'rev') rev -= f.montant; ev.push([f.libelle, -f.montant, f.compte]); } });
       if (jm === 1) { const ep = C.budgetMois(S, 'epar') + C.budgetMois(S, 'impr'); bp -= ep; ev.push(['Virement Livret A (épargne + imprévus)', -ep, 'bp']); bp -= revFixes; rev += revFixes; ev.push(['Virement Revolut (charges Revolut)', -revFixes, 'bp']); }
-      if (C.parse(d).getDay() === st.virementJour) { bp -= st.virementMontant; rev += st.virementMontant; ev.push(['Virement Revolut hebdo', -st.virementMontant, 'bp']); }
+      if (C.parse(d).getDay() === st.virementJour) { const vs = C.virementSemaine(S, d); bp -= vs; rev += vs; ev.push(['Virement Revolut hebdo' + (S.virementsSemaine && S.virementsSemaine[C.weekStart(d)] != null ? ' (appliqué)' : ''), -vs, 'bp']); }
       if (jm === Math.min(st.jourSalaire, dim)) { bp += st.salaireBase; ev.push(['Salaire (base prudente)', st.salaireBase, 'bp']); }
       rev -= quot;
       S.ops.filter(o => o.date === d && !o.supprime && o.source === 'manuel').forEach(o => { if (o.compte === 'bp') bp += o.montant; else if (o.compte === 'rev') rev += o.montant; ev.push([o.libelle + ' (prévu)', o.montant, o.compte]); });
@@ -226,6 +227,54 @@ svg text{fill:var(--tx3);font-size:10px}
     let min = { v: C.soldeTheorique(S, 'bp') - (extra ? (extra.compte === 'bp' ? extra.montant : extra.compte === 'rev' ? extra.depassement : 0) : 0), d: C.today() };
     p.forEach(x => { if (x.bp < min.v) min = { v: x.bp, d: x.d }; });
     return min;
+  };
+
+
+  /* ---------- v1.2 : simulateur, bilan hebdo, camembert ---------- */
+  C.virementSemaine = (S, d) => { const v = S.virementsSemaine && S.virementsSemaine[C.weekStart(d)]; return v != null ? v : S.settings.virementMontant; };
+  C.montantFixe = (f, cible) => cible && f.cible != null && f.cible !== '' ? Number(f.cible) : f.montant;
+  C.fixesBP = (S, cible) => S.settings.fixes.filter(f => f.compte === 'bp').reduce((a, f) => a + C.montantFixe(f, cible), 0);
+  C.fixesRevArrondi = S => Math.ceil(C.totalFixes(S, 'rev') / 10 - 1e-9) * 10;
+  C.dernierePaie = S => { const o = S.ops.filter(x => x.compte === 'bp' && x.montant >= 1000 && !x.supprime && x.env === 'revenu').sort((a, b) => a.date < b.date ? 1 : -1)[0]; return o ? { montant: o.montant, date: o.date } : null; };
+  C.simMois = (S, p) => {
+    const base = S.settings.salaireBase, bj = p.bj, hb = Math.max(0, p.hb || 0), paie = p.paie || base;
+    const fbp = C.fixesBP(S, p.resil), frev = C.fixesRevArrondi(S), q = bj * 365 / 12;
+    const eg = base - fbp - frev - q - hb, sur = Math.max(0, paie - base);
+    return { base, fbp, frev, q, hb, eg, sur, et: eg + sur, vir: bj * 7 + hb * 12 / 52, plafond: Math.max(0, (base - fbp - frev - hb) * 12 / 365), paie };
+  };
+  C.chargesRestantes = S => {
+    const t = C.today(), fin = C.addDays(C.prochainSalaire(S), -1), out = [];
+    for (let d = t; d <= fin; d = C.addDays(d, 1)) S.settings.fixes.forEach(f => { if (Number(d.slice(8)) === Math.min(f.jour, C.dim(d)) && !C.fixeVu(S, f, d.slice(0, 7))) out.push({ date: d, libelle: f.libelle, montant: f.montant, compte: f.compte }); });
+    return out;
+  };
+  C.jusquALaPaie = (S, bj, ev) => {
+    const ch = C.chargesRestantes(S), chBP = ch.filter(c => c.compte === 'bp').reduce((a, c) => a + c.montant, 0), chRev = ch.filter(c => c.compte === 'rev').reduce((a, c) => a + c.montant, 0);
+    const bp = C.soldeTheorique(S, 'bp'), rev = C.soldeTheorique(S, 'rev'), jours = Math.max(1, C.diffDays(C.today(), C.prochainSalaire(S)));
+    const dispo = bp + rev - chBP - chRev, fin = dispo - bj * jours;
+    return { bp, rev, chBP, chRev, jours, dispo, fin, ok: fin >= ev, plafond: Math.max(0, (dispo - ev) / jours), vir: bj * 7, salaire: C.prochainSalaire(S) };
+  };
+  C.periodeAnalyse = () => { const t = C.today(), ws = C.weekStart(t); const from = t === ws ? C.addDays(ws, -7) : ws; const to = t === ws ? C.addDays(ws, -1) : t; return { from, to }; };
+  C.analyseSemaine = S => {
+    const { from, to } = C.periodeAnalyse(), hors = ['interne', 'credit', 'fixe', 'revenu'];
+    const reel = S.ops.filter(o => o.source === 'import' && o.montant < 0 && o.date >= from && o.date <= to && !hors.includes(o.env) && !o.supprime);
+    const decl = S.ops.filter(o => o.source === 'manuel' && o.montant < 0 && o.date >= from && o.date <= to && !o.supprime);
+    const rappr = new Set(S.ops.filter(o => o.rapproche).map(o => o.rapproche));
+    const nonJ = reel.filter(o => !rappr.has(o.id) && !(o.commentaire || '').trim());
+    const d = -C.somme(decl), r = -C.somme(reel);
+    return { from, to, declare: d, reel: r, ecart: r - d, nonJustifiees: nonJ };
+  };
+  C.bilanSemaine = S => { const ws = C.weekStart(C.today()); S.bilans = S.bilans || {}; return S.bilans[ws] || (S.bilans[ws] = { ws }); };
+  C.importsFaits = S => { const ws = C.weekStart(C.today()), di = S.derniersImports || {}; return { bp: di.bp && di.bp >= ws ? di.bp : null, rev: di.rev && di.rev >= ws ? di.rev : null, derniers: di }; };
+  C.donut = (S, per) => {
+    const t = C.today(); let from, to;
+    if (per === 'm') { from = C.monthStart(t); to = C.monthEnd(t); } else if (per === 's') { from = C.weekStart(t); to = C.addDays(from, 6); } else { from = t; to = t; }
+    const jours = C.diffDays(from, to) + 1, k = jours / C.dim(t);
+    const parts = [];
+    if (S.settings.fixesCamembert !== false) parts.push({ id: 'fixe', nom: 'Charges fixes', budget: C.totalFixes(S) * k, dep: 0 });
+    parts.push({ id: 'epar', nom: 'Épargne + imprévus', budget: (C.budgetMois(S, 'epar') + C.budgetMois(S, 'impr')) * k, dep: 0 });
+    C.ENV_JOUR.forEach(id => parts.push({ id, nom: C.envNom(S, id), budget: C.budgetJour(S, id, t) * jours, dep: C.depense(S, id, from, to), env: true }));
+    const env = parts.filter(p => p.env);
+    return { from, to, parts, dispo: env.reduce((a, p) => a + p.budget - p.dep, 0), budgetEnv: env.reduce((a, p) => a + p.budget, 0) };
   };
 
   /* ---------- Je peux acheter ? ---------- */
@@ -438,7 +487,7 @@ svg text{fill:var(--tx3);font-size:10px}
   const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { mem = JSON.parse(JSON.stringify(S)); } };
   S = load();
 
-  const U = { tab: 'accueil', cal: 'mois', calDate: C.today(), dep: 'passees', internes: false, open: null, pCompte: 'tous', pCat: 'global', pHz: '1m', bil: 'semaine', achat: { montant: '', env: 'plai', compte: 'rev' }, achatRes: null, form: null, sheet: null, confirm: null };
+  const U = { tab: 'accueil', cal: 'mois', calDate: C.today(), dep: 'passees', internes: false, open: null, pCompte: 'tous', pCat: 'global', pHz: '1m', bil: 'semaine', donutP: 's', calOpen: false, rOpen: {}, hOpen: {}, sim: { mode: 'paie', bj: null, hb: 0, paie: null, resil: false }, achat: { montant: '', env: 'plai', compte: 'rev' }, achatRes: null, form: null, sheet: null, confirm: null };
   const $ = s => document.querySelector(s);
   const h = s => String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
   const eur = C.eur;
@@ -479,40 +528,106 @@ svg text{fill:var(--tx3);font-size:10px}
     return `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img">${g}</svg>` + (series.length > 1 ? legend(series) : '');
   }
   const legend = series => `<div class="legend">${series.map(s => `<span><i style="background:${s.color}"></i>${h(s.name)}</span>`).join('')}</div>`;
-  const COL = { fixe: 'var(--c1)', nour: 'var(--c4)', plai: 'var(--c2)', tran: 'var(--c3)', epar: 'var(--ok)', impr: 'var(--c5)' };
+  const COL = { fixe: 'var(--c5)', nour: 'var(--c4)', plai: 'var(--c2)', tran: 'var(--c3)', epar: 'var(--ok)', impr: 'var(--ok)' };
 
   /* ---------- Vues ---------- */
+  function donutSVG(d) {
+    const tot = d.parts.reduce((a, p) => a + Math.max(0, p.budget), 0) || 1, R = 82, C0 = 105;
+    const pt = a => [C0 + R * Math.sin(a), C0 - R * Math.cos(a)];
+    const arc = (a0, a1) => { if (a1 - a0 <= 0.001) return ''; const [x0, y0] = pt(a0), [x1, y1] = pt(a1); return `M${x0.toFixed(2)} ${y0.toFixed(2)} A${R} ${R} 0 ${a1 - a0 > Math.PI ? 1 : 0} 1 ${x1.toFixed(2)} ${y1.toFixed(2)}`; };
+    let a = 0, g = '';
+    d.parts.forEach(p => {
+      const da = Math.max(0, p.budget) / tot * 2 * Math.PI, gap = Math.min(0.015, da / 4), col = COL[p.id];
+      if (p.env) {
+        const sp = Math.min(1, p.budget ? p.dep / p.budget : 0) * da, over = p.dep > p.budget;
+        g += `<path d="${arc(a + gap, a + da - gap)}" stroke="${col}" stroke-opacity=".28" stroke-width="22" fill="none"/>`;
+        if (sp > 0.01) g += `<path d="${arc(a + gap, a + Math.max(gap * 2, sp - gap))}" stroke="${over ? 'var(--bad)' : col}" stroke-width="22" fill="none"/>`;
+      } else g += `<path d="${arc(a + gap, a + da - gap)}" stroke="${col}" stroke-width="22" fill="none"/>`;
+      a += da;
+    });
+    return `<svg viewBox="0 0 210 210" width="210" height="210" role="img" aria-label="Répartition du budget">${g}</svg>`;
+  }
   function vAccueil() {
-    const st = C.semaineTotal(S), bp = C.soldeTheorique(S, 'bp'), rev = C.soldeTheorique(S, 'rev');
-    const sv = S.derniereSauvegarde ? C.diffDays(S.derniereSauvegarde.slice(0, 10), C.today()) : null;
     const vierge = !S.settings.salaireBase ? `<div class="verdict b-info"><b>Premier lancement</b><br>Charge ton fichier de configuration privé (suivi-comptes-config-initiale.json) : il contient ton Point 0. <button class="btn-p" style="margin-top:8px;width:100%" data-a="restore">Charger ma configuration</button></div>` : '';
+    const b = C.bilanSemaine(S), imp = C.importsFaits(S), faits = [imp.bp && imp.rev, b.ana, b.cha, b.prev].filter(Boolean).length;
+    const lundi = C.parse(C.today()).getDay() === 1;
+    const d = C.donut(S, U.donutP), bp = C.soldeTheorique(S, 'bp'), rev = C.soldeTheorique(S, 'rev');
+    const sv = S.derniereSauvegarde ? C.diffDays(S.derniereSauvegarde.slice(0, 10), C.today()) : null;
+    const lib = { m: 'ce mois', s: 'cette semaine', j: "aujourd'hui" }[U.donutP];
     return vierge + `
-    <div class="card"><div class="small muted">État actuel · ce que tu devrais avoir</div>
-      <div class="grid2" style="margin-top:6px">
-        <div><div class="tiny">Banque Populaire</div><div class="big ${bp < 0 ? 'v-rouge' : ''}">${eur(bp)}</div></div>
-        <div><div class="tiny">Revolut</div><div class="big ${rev < 0 ? 'v-rouge' : ''}">${eur(rev)}</div></div>
-      </div>
-      <div class="tiny" style="margin-top:6px">Réserve (intouchable) ${eur(S.soldes.res ? S.soldes.res.montant : 0)} · Livret A ${eur(S.soldes.livA ? S.soldes.livA.montant : 0)} · base : ${h(S.soldes.rev.source)}${S.soldes.rev.source.includes("/") ? "" : " " + C.fr(S.soldes.rev.date)}</div>
-      <div class="row" style="margin-top:10px;border-top:.5px solid var(--bd);padding-top:8px"><span class="small">Reste aujourd'hui</span><b class="${st.resteJour < 0 ? 'v-rouge' : 'v-vert'}">${eur(st.resteJour)}</b></div>
-      <div class="tiny">dont ${C.ENV_JOUR.map(id => { const w = C.semaine(S, id), r = w.droitJour - C.depense(S, id, C.today(), C.today()); return h(C.envNom(S, id)) + ' <b class="' + (r <= 0 ? 'v-rouge' : '') + '">' + eur(Math.max(0, r)) + '</b>'; }).join(' · ')}</div>
-      <div class="row"><span class="small">Reste cette semaine (3 enveloppes)</span><b class="${st.reste < 0 ? 'v-rouge' : ''}">${eur(st.reste)}</b></div>
-      ${sv === null || sv > 7 ? `<div class="verdict b-orange small">${sv === null ? 'Aucune sauvegarde encore faite.' : 'Dernière sauvegarde il y a ' + sv + ' jours.'} <a href="#" data-a="tab" data-v="reglages" style="color:inherit">Sauvegarder</a></div>` : ''}
+    <button class="${lundi || faits < 4 ? 'btn-p' : ''}" style="width:100%;margin-top:12px;padding:12px" data-a="tab" data-v="hebdo">📋 Bilan hebdo · ${faits === 4 ? 'terminé ✓' : faits + ' étape' + (faits > 1 ? 's' : '') + ' sur 4'}</button>
+    <div class="card">
+      <div class="seg" style="margin-top:0">${[['m', 'Mois'], ['s', 'Semaine'], ['j', 'Jour']].map(([k, l]) => `<button data-a="donut" data-v="${k}" class="${U.donutP === k ? 'on' : ''}">${l}</button>`).join('')}</div>
+      <div style="position:relative;width:210px;height:210px;margin:8px auto 4px">${donutSVG(d)}
+        <div style="position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center">
+        <div style="max-width:124px"><div class="tiny" style="color:var(--tx2)">Disponible</div><div class="${d.dispo < 0 ? 'v-rouge' : ''}" style="font-size:22px;font-weight:600;letter-spacing:-.5px">${eur(d.dispo)}</div><div class="tiny">sur ${eur(d.budgetEnv)}<br>${lib}</div></div></div></div>
+      ${d.parts.map(p => `<div class="row small" style="padding:3px 0"><span><i style="display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:6px;background:${COL[p.id]}"></i>${h(p.nom)}</span><span class="${p.env && p.dep > p.budget ? 'v-rouge' : ''}">${p.env ? eur(p.dep) + ' / ' : ''}${eur(p.budget)}</span></div>`).join('')}
     </div>
-    <details class="card" ${S.ops.length ? '' : 'open'}><summary>Comment ça marche</summary>
-      <ol class="small muted" style="padding-left:18px;margin:8px 0 0">
-        <li>Chaque lundi, exporte tes relevés Revolut (CSV) et Banque Pop (CSV ou OFX).</li>
-        <li>Importe chaque relevé avec son bouton (Banque Pop ou Revolut), classe les opérations « À classer » et valide la comparaison.</li>
-        <li>Avant un achat, ouvre « Je peux acheter ? ».</li>
-        <li>Pense à sauvegarder sur ton Drive depuis les Réglages.</li>
-      </ol></details>
-    <div class="grid2">
-      <button class="btn-l" data-a="import-bp">⬆ Relevé Banque Pop</button>
-      <button class="btn-l" data-a="import-rev">⬆ Relevé Revolut</button>
-      <button class="btn-l" data-a="ajout" style="grid-column:1/-1">＋ Ajouter une dépense</button>
-      <button class="btn-l" data-a="tab" data-v="prevision" data-x="achat">🛒 Je peux acheter ?</button>
-      <button class="btn-l" data-a="tab" data-v="bilan">▮ Voir le bilan</button>
-    </div>
-    <div class="card">${vCal()}</div>`;
+    <div class="grid2"><div class="card" style="margin:0"><div class="tiny">Banque Pop</div><div style="font-size:19px;font-weight:600" class="${bp < 0 ? 'v-rouge' : ''}">${eur(bp)}</div></div><div class="card" style="margin:0"><div class="tiny">Revolut</div><div style="font-size:19px;font-weight:600" class="${rev < 0 ? 'v-rouge' : ''}">${eur(rev)}</div></div></div>
+    <div class="grid2" style="margin-top:8px"><button data-a="ajout">＋ Dépense</button><button data-a="tab" data-v="prevision" data-x="achat">🛒 Je peux acheter ?</button></div>
+    ${sv === null || sv > 7 ? `<div class="verdict b-orange small">${sv === null ? 'Aucune sauvegarde encore faite.' : 'Dernière sauvegarde il y a ' + sv + ' jours.'} <a href="#" data-a="tab" data-v="reglages" style="color:inherit">Sauvegarder</a></div>` : ''}
+    <details class="card" ${U.calOpen ? 'open' : ''} data-t="calOpen"><summary>Calendrier</summary>${vCal()}</details>`;
+  }
+  function badge(ok, txt, warn) { return `<span class="tag ${ok ? '' : warn ? 'warn' : ''}" style="${ok ? 'background:var(--okbg);color:var(--ok)' : ''}">${txt}</span>`; }
+  function vHebdo() {
+    const b = C.bilanSemaine(S), imp = C.importsFaits(S), an = C.analyseSemaine(S), ch = C.chargesRestantes(S);
+    const st = [imp.bp && imp.rev, !!b.ana, !!b.cha, !!b.prev], n = st.filter(Boolean).length;
+    const di = imp.derniers, sim = U.sim;
+    if (sim.bj == null) sim.bj = S.settings.budgetJour || 15;
+    if (sim.paie == null) { const p = C.dernierePaie(S); sim.paie = p ? p.montant : S.settings.salaireBase; }
+    const sm = C.simMois(S, sim);
+    if (b.ev == null) b.ev = Math.max(0, Math.round(sm.et));
+    const jp = C.jusquALaPaie(S, sim.bj, b.ev);
+    const chBP = ch.filter(c => c.compte === 'bp'), chRev = ch.filter(c => c.compte === 'rev');
+    const first = ['imp', 'ana', 'cha', 'prev'][st.findIndex(x => !x)];
+    const sec = (k, titre, resume, body) => `<details class="card" style="padding:0" ${(U.hOpen[k] != null ? U.hOpen[k] : k === first) ? 'open' : ''} data-t="h:${k}"><summary style="padding:12px 14px;display:flex;justify-content:space-between;gap:8px;list-style:none">${titre}${resume}</summary><div style="padding:0 14px 12px">${body}</div></details>`;
+    const ligne = (a, b2, cls) => `<div class="row small op" style="padding:5px 0"><span>${a}</span><span class="${cls || ''}">${b2}</span></div>`;
+    return `<div class="row" style="margin-top:12px"><button data-a="tab" data-v="accueil">‹ Accueil</button><span class="small muted">semaine du ${C.fr(C.weekStart(C.today()))}</span></div>
+    <h2 style="margin-bottom:4px">📋 Bilan hebdo</h2>
+    <div style="display:flex;gap:4px">${st.map(x => `<div style="flex:1;height:5px;border-radius:3px;background:${x ? 'var(--ok)' : 'var(--bd2)'}"></div>`).join('')}</div><p class="tiny" style="margin:4px 0 0">${n} étape${n > 1 ? 's' : ''} sur 4</p>
+    ${sec('imp', '1. Imports', badge(st[0], st[0] ? 'fait' : 'à faire'), `${ligne('Banque Pop', di.bp ? 'importé le ' + C.fr(di.bp) : 'jamais importé', imp.bp ? 'v-vert' : 'v-orange')}${ligne('Revolut', di.rev ? 'importé le ' + C.fr(di.rev) : 'jamais importé', imp.rev ? 'v-vert' : 'v-orange')}
+      <div class="grid2" style="margin-top:8px"><button data-a="import-bp">⬆ Relevé Banque Pop</button><button data-a="import-rev">⬆ Relevé Revolut</button></div>`)}
+    ${sec('ana', '2. Analyse de la semaine', badge(b.ana, an.nonJustifiees.length ? eur(-C.somme(an.nonJustifiees)) + ' non justifiés' : 'rien à signaler', !b.ana), `<p class="tiny" style="margin:0 0 4px">Du ${C.fr(an.from)} au ${C.fr(an.to)}</p>
+      ${ligne('Déclaré (saisies)', eur(an.declare))}${ligne('Réel (relevés)', eur(an.reel))}${ligne('<b>Écart</b>', '<b>' + eur(an.ecart, true) + '</b>', an.ecart > 1 ? 'v-rouge' : 'v-vert')}
+      <h3 style="margin:10px 0 2px">Non justifiées (${an.nonJustifiees.length})</h3><p class="tiny" style="margin:0">Ni saisies, ni commentées. Touche une ligne pour la classer ou la commenter.</p>
+      ${an.nonJustifiees.map(opRow).join('') || '<p class="small muted">Aucune 👍</p>'}
+      <button style="width:100%;margin-top:8px" data-a="hstep" data-v="ana">${b.ana ? '✓ Vu' : 'Marquer comme vu'}</button>`)}
+    ${sec('cha', '3. Charges restantes du mois', badge(b.cha, eur(ch.reduce((a, c) => a + c.montant, 0))), `<p class="tiny" style="margin:0 0 4px">D'ici la paie du ${C.fr(jp.salaire)}</p>
+      <h3 style="margin:6px 0 2px">Banque Pop · ${eur(jp.chBP)}</h3>${chBP.map(c => ligne(C.fr(c.date) + ' · ' + h(c.libelle), eur(c.montant))).join('') || '<p class="small muted">Plus rien à prélever.</p>'}
+      <h3 style="margin:10px 0 2px">Revolut · ${eur(jp.chRev)}</h3>${chRev.map(c => ligne(C.fr(c.date) + ' · ' + h(c.libelle), eur(c.montant))).join('') || '<p class="small muted">Plus rien à prélever.</p>'}
+      <button style="width:100%;margin-top:8px" data-a="hstep" data-v="cha">${b.cha ? '✓ Vérifié' : 'Marquer comme vérifié'}</button>`)}
+    ${sec('prev', '4. Prévision de la semaine', badge(b.prev, b.prev ? eur(S.virementsSemaine[C.weekStart(C.today())] || 0) + ' appliqués' : 'à faire', true), `
+      <div class="seg" style="margin-top:0">${[['paie', "Jusqu'à la paie"], ['type', 'Mois type']].map(([k, l]) => `<button data-a="simmode" data-v="${k}" class="${sim.mode === k ? 'on' : ''}">${l}</button>`).join('')}</div>
+      <div class="row" style="align-items:baseline;margin-top:6px"><span class="small muted">Budget par jour</span><b id="s-bj" style="font-size:24px">${eur(sim.bj)}</b></div>
+      <input type="range" min="5" max="30" step="0.5" value="${sim.bj}" data-sim="bj" style="width:100%;padding:0;border:0">
+      <div id="sim-out">${simOut(sim, b)}</div>`)}`;
+  }
+  function simOut(sim, b) {
+    b = b || C.bilanSemaine(S);
+    const k = (l, v, cls, bg) => `<div class="card" style="margin:0;padding:8px;text-align:center;${bg ? 'background:' + bg : ''}"><div class="tiny">${l}</div><div style="font-size:16px;font-weight:600" class="${cls || ''}">${v}</div></div>`;
+    const L = (a, v, gras) => `<div class="row small op" style="padding:4px 0;${gras ? 'font-weight:600' : ''}"><span>${a}</span><span class="${v < 0 && gras ? 'v-rouge' : ''}">${eur(v)}</span></div>`;
+    if (sim.mode !== 'type') {
+      const jp = C.jusquALaPaie(S, sim.bj, b.ev);
+      return `<h3 style="margin:10px 0 2px">Prérempli</h3>
+        ${L('Solde Banque Pop', jp.bp)}${L('− Charges restantes BP', -jp.chBP)}${L('Solde Revolut', jp.rev)}${L('− Charges restantes Revolut', -jp.chRev)}${L('= Disponible jusqu\'à la paie', jp.dispo, true)}
+        <div class="row small op" style="padding:4px 0"><span>Épargne visée ce mois</span><span><input type="number" step="1" value="${Math.round(b.ev)}" data-sim="ev" style="width:90px;padding:3px 6px;font-size:15px"> €</span></div>
+        ${L('Jours jusqu\'à la paie (' + C.fr(jp.salaire) + ')', jp.jours).replace(/ €<\/span>/, '</span>')}
+        <div class="grid2" style="margin-top:8px">${k('Virement Revolut cette semaine', eur(jp.vir))}${k('Épargne fin de mois prévue', eur(jp.fin), jp.fin < 0 ? 'v-rouge' : jp.ok ? 'v-vert' : 'v-orange', jp.fin < 0 ? 'var(--badbg)' : '')}</div>
+        <p class="small" style="margin:8px 0 0">${jp.ok ? '<span class="v-vert">Mois idéal tenu</span>' : `<span class="v-orange">Il manquera ${eur(b.ev - jp.fin)} sur l'épargne visée</span>`} · plafond : <b>${eur(jp.plafond)}/jour</b></p>
+        <button class="btn-p" style="width:100%;margin-top:10px" data-a="sim-appsem">Appliquer ${eur(jp.vir)} à cette semaine</button>`;
+    }
+    const m = C.simMois(S, sim), tot = Math.max(m.base, m.fbp + m.frev + m.hb + m.q);
+    return `<label class="f">Courses + carburant hors budget jour (€/mois)</label><input type="number" min="0" step="10" value="${sim.hb}" data-sim="hb">
+      <label class="f">Paie reçue ce mois${C.dernierePaie(S) ? ' · relevé BP du ' + C.fr(C.dernierePaie(S).date) : ''}</label><input type="number" step="0.01" value="${sim.paie}" data-sim="paie">
+      <label class="small" style="display:flex;gap:8px;align-items:center;margin-top:10px"><input type="checkbox" data-sim="resil" style="width:auto" ${sim.resil ? 'checked' : ''}> Résiliations faites (charges cibles)</label>${sim.resil && C.fixesBP(S, true) === C.fixesBP(S, false) ? '<p class="tiny v-orange" style="margin:4px 0 0">Aucun montant cible saisi : renseigne-les dans Réglages → Charges fixes.</p>' : ''}
+      <div class="grid2" style="grid-template-columns:1fr 1fr 1fr;margin-top:10px">${k('Virement / sem.', eur(m.vir))}${k('Épargne garantie', eur(m.eg), m.eg < 0 ? 'v-rouge' : 'v-vert', m.eg < 0 ? 'var(--badbg)' : '')}${k('Épargne totale', eur(m.et), m.et < 0 ? 'v-rouge' : '')}</div>
+      ${m.eg < 0 ? `<div class="verdict b-rouge small">À ${eur(sim.bj)}/jour, la paie de base ne suffit pas : il manque ${eur(-m.eg)} par mois. Plafond : ${eur(m.plafond)}/jour.</div>` : ''}
+      <div style="display:flex;height:14px;border-radius:7px;overflow:hidden;margin-top:10px;background:var(--neu)"><div style="width:${(m.fbp + m.frev + m.hb) / tot * 100}%;background:var(--c1)"></div><div style="width:${m.q / tot * 100}%;background:${m.eg < 0 ? 'var(--bad)' : 'var(--c2)'}"></div><div style="width:${Math.max(0, m.eg) / tot * 100}%;background:var(--ok)"></div></div>
+      <div class="legend"><span><i style="background:var(--c1)"></i>Charges</span><span><i style="background:var(--c2)"></i>Quotidien</span><span><i style="background:var(--ok)"></i>Épargne</span></div>
+      ${L('Paie de base', m.base)}${L('Charges fixes BP (' + (sim.resil ? 'cibles' : 'actuelles') + ')', -m.fbp)}${L('Fixes Revolut (arrondi, 1×/mois)', -m.frev)}${L('Quotidien (' + eur(sim.bj) + ' × 365 / 12)', -m.q)}${L('Hors budget jour', -m.hb)}${L('= Épargne garantie', m.eg, true)}${L('+ Surplus de paie', m.sur)}${L('= Épargne totale du mois', m.et, true)}
+      <p class="small" style="margin:8px 0 0">Plafond : <b>${eur(m.plafond)}/jour</b></p>
+      <div class="grid2" style="margin-top:10px"><button data-a="sim-ev">Viser ${eur(Math.max(0, m.et))} d'épargne</button><button class="btn-p" data-a="sim-appdef">Appliquer ${eur(m.vir)}/sem.</button></div>
+      <p class="tiny">« Appliquer » fixe le virement hebdo par défaut des semaines suivantes.</p>`;
   }
   function vCal() {
     const d = U.calDate, t = C.today();
@@ -605,10 +720,10 @@ svg text{fill:var(--tx3);font-size:10px}
       chart = barChart(hz.buckets.map(b => b[2]), [{ name: 'Charges fixes', data: d, color: COL.fixe }]);
       resume = `${eur(d.reduce((a, b) => a + b, 0))} de prélèvements fixes à venir sur la période (${cpt === 'tous' ? 'tous comptes' : court(cpt)}).<br>Total mensuel : ${eur(C.totalFixes(S, cpt === 'tous' ? null : cpt))}, soit ${Math.round(C.totalFixes(S) / S.settings.salaireBase * 100)} % du salaire de base.`;
     } else if (cat === 'epar' || cat === 'impr') {
-      const m = C.budgetMois(S, cat); let cum = cat === 'epar' ? (S.soldes.livA ? S.soldes.livA.montant : 0) : 0;
+      const m = C.budgetMois(S, cat); let cum = 0;
       const d = hz.buckets.map(b => { for (let x = b[0]; x <= b[1]; x = C.addDays(x, 1)) if (x.slice(8) === '01' && x > C.today()) cum += m; return Math.round(cum); });
       chart = lineChart(hz.buckets.map(b => b[2]), [{ name: cat === 'epar' ? 'Épargne cumulée' : 'Cagnotte imprévus', data: d, color: 'var(--ok)' }]);
-      resume = `${eur(m)} versés chaque 1er du mois sur le Livret A → ${eur(d[d.length - 1])} en fin de période${cat === 'impr' ? ' (hors utilisations)' : ' (avec le solde actuel du Livret A)'}.`;
+      resume = `${eur(m)} versés chaque 1er du mois sur le Livret A → ${eur(d[d.length - 1])} en fin de période${cat === 'impr' ? ' (hors utilisations)' : ''} · versés à partir d'aujourd'hui.`;
     } else {
       const bud = hz.buckets.map(b => Math.round(C.budgetJour(S, cat, b[0]) * jours(b[0], b[1])));
       const eng = hz.buckets.map(b => -C.somme(S.ops.filter(o => !o.supprime && C.compte(o) && o.env === cat && o.montant < 0 && o.date >= b[0] && o.date <= b[1] && (cpt === 'tous' || o.compte === cpt))));
@@ -652,34 +767,40 @@ svg text{fill:var(--tx3);font-size:10px}
       <h3>Où est parti l'argent</h3><div class="card">${top.length ? top.map(([k, v]) => `<div class="small" style="margin:4px 0"><div class="row"><span>${h(k)}</span><b>${eur(v)}</b></div><div class="bar" style="height:5px"><i style="height:5px;width:${v / maxT * 100}%;background:var(--acc)"></i></div></div>`).join('') : '<p class="small muted">Pas encore de dépenses sur la période.</p>'}</div>
       <h3>Écarts saisies / relevés</h3><div class="card">${cmp.length ? cmp.map(c => `<div class="row small op"><span>${C.fr(c.from)}→${C.fr(c.to)} · ${court(c.compte)}<br><span class="tiny">${c.jamais} opération(s) jamais saisie(s)${c.top ? ', surtout ' + h(C.envNom(S, c.top.env)) : ''}</span></span><b class="${c.ecart > 1 ? 'v-rouge' : 'v-vert'}">${eur(c.ecart, true)}</b></div>`).join('') : '<p class="small muted">Les écarts apparaîtront après ta première comparaison (import d\'un relevé).</p>'}</div>
       ${S.enviesAbandonnees ? `<div class="card small">Envies abandonnées : <b class="v-vert">${eur(S.enviesAbandonnees)} économisés</b></div>` : ''}
-      <button class="gold" style="width:100%;margin-top:10px;opacity:.75" data-a="claude">👑 Analyse Claude · payant · disponible en V1.1</button>`;
+`;
   }
   function vReglages() {
     const st = S.settings, tot = ENVS().reduce((a, e) => a + Number(e.pct), 0), sv = S.derniereSauvegarde;
     const svj = sv ? C.diffDays(sv.slice(0, 10), C.today()) : null;
-    return `<h2>Sauvegarde</h2><div class="card">
-      <button class="btn-p" style="width:100%" data-a="backup">☁︎ Sauvegarder (Fichiers / Drive)</button>
-      <div class="grid2" style="margin-top:8px"><button data-a="restore">Restaurer</button><button data-a="xlsx">Export Excel</button></div>
-      <p class="small ${svj === null || svj > 7 ? 'v-orange' : 'muted'}" style="margin:8px 0 0">${sv ? 'Dernière sauvegarde : ' + C.fr(sv.slice(0, 10)) + ' (il y a ' + svj + ' j)' : 'Aucune sauvegarde pour l\'instant.'}</p>
-      <p class="tiny">Dans le menu de partage, choisis « Enregistrer dans Fichiers » puis Google Drive.</p></div>
-      <h2>Apparence</h2><div class="card row"><span>Thème</span><div class="seg" style="margin:0;width:200px">${[['auto', 'Auto'], ['light', 'Clair'], ['dark', 'Sombre']].map(([k, l]) => `<button data-a="theme" data-v="${k}" class="${st.theme === k ? 'on' : ''}">${l}</button>`).join('')}</div></div>
-      <h2>Budget</h2><div class="card">
-      <div class="grid2"><div><label class="f">Salaire de base (€)</label><input type="number" data-s="salaireBase" value="${st.salaireBase}"></div><div><label class="f">Jour du salaire</label><input type="number" min="1" max="31" data-s="jourSalaire" value="${st.jourSalaire}"></div></div>
-      <p class="small muted">Charges fixes ${eur(C.totalFixes(S))} → reste à vivre <b>${eur(C.resteAVivre(S))}</b>/mois.</p>
-      ${ENVS().map((e, i) => `<div class="row small" style="margin:6px 0"><span style="flex:1">${h(e.nom)}</span><input type="number" style="width:70px" data-env="${i}" value="${e.pct}"><span style="width:20px">%</span><span style="width:70px;text-align:right">${eur(C.budgetMois(S, e.id))}</span></div>`).join('')}
-      <p class="small ${tot === 100 ? 'v-vert' : 'v-rouge'}">Total : ${tot} %${tot === 100 ? '' : ' (doit faire 100 %)'}</p>
-      <div class="grid2"><div><label class="f">Seuil « très juste » (€)</label><input type="number" data-s="seuilJuste" value="${st.seuilJuste}"></div><div><label class="f">Virement Revolut hebdo (€)</label><input type="number" data-s="virementMontant" value="${st.virementMontant}"></div></div>
-      <p class="tiny">Le lundi. Selon ta répartition, ${eur(Math.round(C.virementConseille(S)))} par semaine suffiraient pour les 3 enveloppes.</p></div>
-      <h2>Soldes de départ</h2><div class="card small">${['bp', 'rev', 'livA', 'res'].map(k => `<div class="row" style="margin:6px 0"><span style="flex:1">${h(nomCompte(k))}<br><span class="tiny">${S.soldes[k] ? h(S.soldes[k].source || '') + ' · ' + C.fr(S.soldes[k].date) : ''}</span></span><input type="number" step="0.01" style="width:110px" data-solde="${k}" value="${S.soldes[k] ? S.soldes[k].montant : 0}"></div>`).join('')}<p class="tiny">Mis à jour automatiquement à chaque import. Corrige ici si besoin (la date devient aujourd'hui).</p></div>
-      <h2>Charges fixes</h2><div class="card small">${st.fixes.map((f, i) => `<div class="op"><div class="row"><input data-fx="${i}" data-k="libelle" value="${h(f.libelle)}"><button data-a="fx-del" data-v="${i}" aria-label="Supprimer">✕</button></div>
-        <div class="row" style="margin-top:4px"><input type="number" step="0.01" data-fx="${i}" data-k="montant" value="${f.montant}" style="width:90px"><span>€ le</span><input type="number" data-fx="${i}" data-k="jour" value="${f.jour}" style="width:58px"><select data-fx="${i}" data-k="compte" style="width:100px">${['bp', 'rev'].map(c => `<option value="${c}" ${f.compte === c ? 'selected' : ''}>${court(c)}</option>`).join('')}</select></div>
-        <input data-fx="${i}" data-k="motif" value="${h(f.motif)}" placeholder="Mot du relevé (ex. NETFLIX)" style="margin-top:4px"></div>`).join('')}<button style="margin-top:8px" data-a="fx-add">＋ Ajouter une charge</button></div>
-      <h2>Règles de tri</h2><div class="card small">${st.regles.map((r, i) => `<div class="row op"><span>${h(r.motif)} → ${h(C.envNom(S, r.env))}</span><button data-a="rg-del" data-v="${i}" aria-label="Supprimer">✕</button></div>`).join('')}<p class="tiny">Les règles se créent quand tu classes une opération.</p></div>
-      <h2 style="color:var(--gold)">👑 Analyse Claude · payant</h2><div class="card gold small" style="opacity:.8">
-        <div class="row op"><span>Clé API</span><span>non configurée</span></div><div class="row op"><span>Coût estimé par analyse</span><span>affiché avant chaque requête</span></div>
-        <div class="row op"><span>Limite de la semaine</span><span>${eur(st.api.limiteSemaine)}</span></div><div class="row op"><span>Crédit restant (estimé)</span><span>—</span></div>
-        <p style="margin:6px 0 0">Disponible en V1.1. Le solde exact reste consultable sur la console Anthropic.</p></div>
-      <h2>Historique des versions</h2><div class="card small">${C.VERSIONS.slice().reverse().map(v => `<div class="op"><div class="row"><b>v${v.v}</b><span class="tiny">${v.date}</span></div><div class="muted">${h(v.notes)}</div></div>`).join('')}</div>
+    const R = (k, titre, resume, body, open) => `<details class="card" ${U.rOpen[k] != null ? (U.rOpen[k] ? 'open' : '') : (open ? 'open' : '')} data-t="r:${k}"><summary class="row" style="list-style:none"><span>${titre}</span><span class="tiny">${resume} ›</span></summary><div style="margin-top:8px">${body}</div></details>`;
+    const fixeRow = (f, i) => `<details class="op" ${U.rOpen['fx' + f.id] ? 'open' : ''} data-t="r:fx${f.id}"><summary class="row small" style="list-style:none"><span>${h(f.libelle)}</span><span>${eur(f.montant)}${f.cible != null && f.cible !== '' ? ' → <b>' + eur(Number(f.cible)) + '</b>' : ''} · le ${f.jour}</span></summary>
+      <div style="margin-top:6px"><label class="f">Libellé</label><input data-fx="${i}" data-k="libelle" value="${h(f.libelle)}">
+      <div class="grid2"><div><label class="f">Montant actuel (€)</label><input type="number" step="0.01" data-fx="${i}" data-k="montant" value="${f.montant}"></div><div><label class="f">Montant cible (€)</label><input type="number" step="0.01" data-fx="${i}" data-k="cible" value="${f.cible != null ? f.cible : ''}" placeholder="inchangé"></div></div>
+      <div class="grid2"><div><label class="f">Jour du mois</label><input type="number" min="1" max="31" data-fx="${i}" data-k="jour" value="${f.jour}"></div><div><label class="f">Compte</label><select data-fx="${i}" data-k="compte">${['bp', 'rev'].map(c => `<option value="${c}" ${f.compte === c ? 'selected' : ''}>${court(c)}</option>`).join('')}</select></div></div>
+      <label class="f">Mot du relevé (ex. NETFLIX, plusieurs séparés par |)</label><input data-fx="${i}" data-k="motif" value="${h(f.motif)}">
+      <button style="margin-top:8px;color:var(--bad)" data-a="fx-del" data-v="${i}">Supprimer cette charge</button></div></details>`;
+    const fixesBloc = c => { const l = st.fixes.map((f, i) => [f, i]).filter(([f]) => f.compte === c); return `<details class="card" style="margin:6px 0" ${U.rOpen['fx-' + c] ? 'open' : ''} data-t="r:fx-${c}"><summary class="row" style="list-style:none"><b class="small">${court(c)} · ${l.length} charges</b><span class="small">${eur(C.totalFixes(S, c))}${c === 'bp' && C.fixesBP(S, true) !== C.fixesBP(S, false) ? ' → ' + eur(C.fixesBP(S, true)) : ''} ›</span></summary>${l.map(([f, i]) => fixeRow(f, i)).join('')}</details>`; };
+    const GR = [...ENVS().map(e => [e.id, e.nom]), ['fixe', 'Charge fixe'], ['interne', 'Transfert interne'], ['revenu', 'Revenu']];
+    const regles = GR.map(([id, nom]) => { const l = st.regles.map((r, i) => [r, i]).filter(([r]) => r.env === id); return `<details class="card" style="margin:6px 0" ${U.rOpen['rg-' + id] ? 'open' : ''} data-t="r:rg-${id}"><summary class="row" style="list-style:none"><b class="small">${h(nom)}</b><span class="tiny">${l.length} mot${l.length > 1 ? 's' : ''}-clé${l.length > 1 ? 's' : ''} ›</span></summary>
+      <div class="chips" style="margin-top:8px">${l.map(([r, i]) => `<span class="chip" style="cursor:default">${h(r.motif)} <a href="#" data-a="rg-del" data-v="${i}" aria-label="Supprimer ${h(r.motif)}" style="color:var(--tx3);text-decoration:none;margin-left:4px">✕</a></span>`).join('') || '<span class="tiny">Aucun mot-clé.</span>'}</div>
+      <div class="row" style="margin-top:8px"><input placeholder="Ajouter un mot (ex. LECLERC)" data-rgadd="${id}"><button data-a="rg-add" data-v="${id}">＋</button></div></details>`; }).join('');
+    return `<h2>Réglages</h2>
+      ${R('sauv', 'Sauvegarde', svj === null ? 'jamais' : 'il y a ' + svj + ' j', `<button class="btn-p" style="width:100%" data-a="backup">☁︎ Sauvegarder (Fichiers / Drive)</button>
+        <div class="grid2" style="margin-top:8px"><button data-a="restore">Restaurer</button><button data-a="xlsx">Export Excel</button></div>
+        <p class="small ${svj === null || svj > 7 ? 'v-orange' : 'muted'}" style="margin:8px 0 0">${sv ? 'Dernière sauvegarde : ' + C.fr(sv.slice(0, 10)) : 'Aucune sauvegarde pour l\'instant.'}</p><p class="tiny">Menu de partage → « Enregistrer dans Fichiers » → Google Drive.</p>`, true)}
+      ${R('app', 'Apparence', { auto: 'Auto', light: 'Clair', dark: 'Sombre' }[st.theme], `<div class="seg" style="margin:0">${[['auto', 'Auto'], ['light', 'Clair'], ['dark', 'Sombre']].map(([k, l]) => `<button data-a="theme" data-v="${k}" class="${st.theme === k ? 'on' : ''}">${l}</button>`).join('')}</div>
+        <label class="small" style="display:flex;gap:8px;align-items:center;margin-top:10px"><input type="checkbox" data-set="fixesCamembert" style="width:auto" ${st.fixesCamembert !== false ? 'checked' : ''}> Charges fixes dans le camembert de l'Accueil (au prorata des jours)</label>`)}
+      ${R('bud', 'Budget', eur(C.resteAVivre(S)) + ' à vivre', `<div class="grid2"><div><label class="f">Salaire de base (€)</label><input type="number" data-s="salaireBase" value="${st.salaireBase}"></div><div><label class="f">Jour du salaire</label><input type="number" min="1" max="31" data-s="jourSalaire" value="${st.jourSalaire}"></div></div>
+        <p class="small muted">Charges fixes ${eur(C.totalFixes(S))} → reste à vivre <b>${eur(C.resteAVivre(S))}</b>/mois.</p>
+        ${ENVS().map((e, i) => `<div class="row small" style="margin:6px 0"><span style="flex:1">${h(e.nom)}</span><input type="number" style="width:70px" data-env="${i}" value="${e.pct}"><span style="width:20px">%</span><span style="width:70px;text-align:right">${eur(C.budgetMois(S, e.id))}</span></div>`).join('')}
+        <p class="small ${tot === 100 ? 'v-vert' : 'v-rouge'}">Total : ${tot} %${tot === 100 ? '' : ' (doit faire 100 %)'}</p>
+        <div class="grid2"><div><label class="f">Seuil « très juste » (€)</label><input type="number" data-s="seuilJuste" value="${st.seuilJuste}"></div><div><label class="f">Virement hebdo par défaut (€)</label><input type="number" data-s="virementMontant" value="${st.virementMontant}"></div></div>
+        <p class="tiny">Le lundi. Le Bilan hebdo peut appliquer un autre montant à une semaine précise.</p>`)}
+      ${R('sol', 'Soldes de départ', 'BP · Revolut', `${['bp', 'rev'].map(k => `<div class="row small" style="margin:6px 0"><span style="flex:1">${h(nomCompte(k))}<br><span class="tiny">${S.soldes[k] ? h(S.soldes[k].source || '') : ''}</span></span><input type="number" step="0.01" style="width:110px" data-solde="${k}" value="${S.soldes[k] ? S.soldes[k].montant : 0}"></div>`).join('')}<p class="tiny">Mis à jour à chaque import. Corrige ici si besoin.</p>`)}
+      ${R('fix', 'Charges fixes', st.fixes.length + ' · ' + eur(C.totalFixes(S)), `${fixesBloc('bp')}${fixesBloc('rev')}<button style="margin-top:6px" data-a="fx-add">＋ Ajouter une charge</button><p class="tiny">Le montant cible sert à la case « Résiliations faites » du simulateur.</p>`)}
+      ${R('rg', 'Règles de tri', st.regles.length + ' mots-clés', regles + '<p class="tiny">Une règle se crée aussi quand tu classes une opération dans Dépenses.</p>')}
+      ${R('aide', 'Aide', 'mode d\'emploi', `<ol class="small muted" style="padding-left:18px;margin:0"><li>Chaque lundi, ouvre le <b>Bilan hebdo</b> depuis l'Accueil.</li><li>Importe tes relevés Banque Pop (CSV ou OFX) et Revolut (CSV), chacun avec son bouton.</li><li>Classe ou commente les dépenses non justifiées.</li><li>Vérifie les charges restantes, puis règle ton budget par jour et applique le virement de la semaine.</li><li>Avant un achat : « Je peux acheter ? ». Pense à sauvegarder sur ton Drive.</li></ol>`)}
+      ${R('ver', 'Historique des versions', 'v' + C.VERSION, C.VERSIONS.slice().reverse().map(v => `<div class="op small"><div class="row"><b>v${v.v}</b><span class="tiny">${v.date}</span></div><div class="muted">${h(v.notes)}</div></div>`).join(''))}
       <button style="width:100%;margin-top:16px;color:var(--bad)" data-a="reset">${U.confirm === 'reset' ? 'Confirmer : tout effacer sur cet appareil' : 'Effacer toutes les données'}</button>
       <p class="tiny" style="text-align:center">Suivi Comptes v${C.VERSION} · données stockées uniquement sur cet appareil</p>`;
   }
@@ -717,8 +838,8 @@ svg text{fill:var(--tx3);font-size:10px}
   function render() {
     theme();
     const tabs = [['accueil', 'Accueil'], ['depenses', 'Dépenses'], ['prevision', 'Prévision'], ['bilan', 'Bilan']];
-    $('#nav').innerHTML = tabs.map(([k, l]) => `<button data-a="tab" data-v="${k}" class="${U.tab === k ? 'on' : ''}">${ICON[k]}${l}</button>`).join('') + `<button data-a="tab" data-v="reglages" class="${U.tab === 'reglages' ? 'on' : ''}" aria-label="Réglages">${ICON.reglages}</button>`;
-    const v = { accueil: vAccueil, depenses: vDepenses, prevision: vPrevision, bilan: vBilan, reglages: vReglages }[U.tab];
+    $('#nav').innerHTML = tabs.map(([k, l]) => `<button data-a="tab" data-v="${k}" class="${U.tab === k || (k === 'accueil' && U.tab === 'hebdo') ? 'on' : ''}">${ICON[k]}${l}</button>`).join('') + `<button data-a="tab" data-v="reglages" class="${U.tab === 'reglages' ? 'on' : ''}" aria-label="Réglages">${ICON.reglages}</button>`;
+    const v = { accueil: vAccueil, hebdo: vHebdo, depenses: vDepenses, prevision: vPrevision, bilan: vBilan, reglages: vReglages }[U.tab];
     $('#main').innerHTML = v();
     const sh = $('#sheet');
     if (U.sheet) { sh.className = 'sheet-bg'; sh.innerHTML = `<div class="sheet">${U.sheet === 'form' ? vForm() : vImport(U.importRes)}</div>`; } else { sh.className = 'hide'; sh.innerHTML = ''; }
@@ -736,6 +857,7 @@ svg text{fill:var(--tx3);font-size:10px}
     let res;
     try { res = C.importPour(txt, banque, S.settings.titulaire); } catch (e) { U.importRes = { banque: banque === 'rev' ? 'Revolut' : 'Banque Populaire', ajout: [], maj: [], doublons: 0, erreur: e.message + ' Rien n\'a été importé.' }; U.sheet = 'import'; return render(); }
     const r = C.integrer(S, res);
+    S.derniersImports = S.derniersImports || {}; S.derniersImports[banque] = C.today();
     r.banque = res.banque; r.aClasser = r.ajout.filter(o => o.env == null).length;
     const dep = r.ajout.filter(o => o.montant < 0 && !['interne', 'credit'].includes(o.env));
     if (dep.length) { const comptes = [...new Set(dep.map(o => o.compte))]; const from = dep.reduce((m, o) => o.date < m ? o.date : m, '9999'), to = dep.reduce((m, o) => o.date > m ? o.date : m, '0000'); r.cmp = C.comparer(S, comptes[0], from, to); }
@@ -774,6 +896,13 @@ svg text{fill:var(--tx3);font-size:10px}
     'achat-ok': () => { const a = U.achat; U.form = { montant: a.montant, date: C.today(), libelle: a.libelle || '', compte: a.compte, env: a.env, commentaire: '' }; U.sheet = 'form'; render(); },
     'envie-ok': v => { const e = S.envies.find(x => x.id === v); S.envies = S.envies.filter(x => x.id !== v); U.form = { montant: e.montant, date: C.today(), libelle: e.libelle, compte: e.compte || 'rev', env: e.env, commentaire: '' }; U.sheet = 'form'; commit(); },
     'envie-ko': v => { const e = S.envies.find(x => x.id === v); S.envies = S.envies.filter(x => x.id !== v); S.enviesAbandonnees = (S.enviesAbandonnees || 0) + e.montant; commit(); toast(eur(e.montant) + ' économisés 👏'); },
+    donut: v => { U.donutP = v; render(); },
+    hstep: v => { const b = C.bilanSemaine(S); b[v] = !b[v]; commit(); },
+    simmode: v => { U.sim.mode = v; render(); },
+    'sim-appsem': () => { const b = C.bilanSemaine(S); S.virementsSemaine[C.weekStart(C.today())] = Math.round(U.sim.bj * 7 * 100) / 100; S.settings.budgetJour = U.sim.bj; b.prev = true; commit(); toast('Virement de la semaine : ' + eur(U.sim.bj * 7)); },
+    'sim-appdef': () => { const m = C.simMois(S, U.sim); S.settings.virementMontant = Math.round(m.vir * 100) / 100; S.settings.budgetJour = U.sim.bj; commit(); toast('Virement hebdo par défaut : ' + eur(m.vir)); },
+    'sim-ev': () => { const m = C.simMois(S, U.sim); C.bilanSemaine(S).ev = Math.max(0, Math.round(m.et)); U.sim.mode = 'paie'; commit(); },
+    'rg-add': v => { const i = document.querySelector(`[data-rgadd="${v}"]`), m = C.norm(i && i.value); if (!m) return; S.settings.regles = S.settings.regles.filter(r => r.motif !== m); S.settings.regles.push({ motif: m, env: v }); S.ops.forEach(x => { if (x.env == null && C.regleMatch(m, x.libelle)) x.env = v; }); commit(); },
     'fx-del': v => { S.settings.fixes.splice(Number(v), 1); commit(); },
     'fx-add': () => { S.settings.fixes.push({ id: C.uid(), libelle: 'Nouvelle charge', montant: 0, jour: 1, compte: 'bp', motif: '' }); commit(); },
     'rg-del': v => { S.settings.regles.splice(Number(v), 1); commit(); },
@@ -795,9 +924,13 @@ svg text{fill:var(--tx3);font-size:10px}
     if (d.s) { S.settings[d.s] = Number(el.value); return commit(); }
     if (d.env !== undefined) { S.settings.enveloppes[Number(d.env)].pct = Number(el.value); return commit(); }
     if (d.solde) { S.soldes[d.solde] = { montant: Number(el.value), date: C.today(), source: 'Saisie manuelle' }; return commit(); }
-    if (d.fx !== undefined) { const f = S.settings.fixes[Number(d.fx)]; f[d.k] = ['montant', 'jour'].includes(d.k) ? Number(el.value) : el.value; return commit(); }
+    if (d.fx !== undefined) { const f = S.settings.fixes[Number(d.fx)]; f[d.k] = d.k === 'cible' ? (el.value === '' ? null : Number(el.value)) : ['montant', 'jour'].includes(d.k) ? Number(el.value) : el.value; return commit(); }
+    if (d.set) { S.settings[d.set] = el.checked; return commit(); }
+    if (d.sim && d.sim !== 'bj') { if (d.sim === 'ev') C.bilanSemaine(S).ev = Number(el.value) || 0; else U.sim[d.sim] = d.sim === 'resil' ? el.checked : Number(el.value) || 0; save(); const o = $('#sim-out'); if (o) o.innerHTML = simOut(U.sim); return; }
   });
   document.addEventListener('click', e => { if (e.target.id === 'sheet') { U.sheet = null; render(); } });
+  document.addEventListener('input', e => { const d = e.target.dataset; if (d.sim === 'bj') { U.sim.bj = Number(e.target.value); const b = $('#s-bj'); if (b) b.textContent = eur(U.sim.bj); const o = $('#sim-out'); if (o) o.innerHTML = simOut(U.sim); } });
+  document.addEventListener('toggle', e => { const t = e.target.dataset && e.target.dataset.t; if (!t) return; const o = e.target.open; if (t === 'calOpen') U.calOpen = o; else if (t.startsWith('h:')) U.hOpen[t.slice(2)] = o; else if (t.startsWith('r:')) U.rOpen[t.slice(2)] = o; }, true);
 
   render();
   if ('serviceWorker' in navigator && /github\.io$|localhost/.test(location.hostname)) navigator.serviceWorker.register('sw.js').catch(() => {});
