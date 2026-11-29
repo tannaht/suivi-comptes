@@ -72,9 +72,10 @@ svg text{fill:var(--tx3);font-size:10px}
 (function (root) {
   'use strict';
   const C = {};
-  C.VERSION = '1.0';
+  C.VERSION = '1.0.1';
   C.VERSIONS = [
     { v: '1.0', date: '29/11/2026', notes: "Première version : Accueil, Dépenses, Prévision, Bilan, Réglages · import CSV Revolut et OFX/CSV Banque Pop · comparaison saisies / relevé · export Excel · sauvegarde Drive · liste d'envies 48 h." },
+    { v: '1.0.1', date: '29/11/2026', notes: 'Deux boutons d\'import séparés : relevé Banque Populaire et relevé Revolut, avec message clair si le fichier ne correspond pas à la banque choisie.' },
     { v: '1.1', date: 'à venir', notes: 'Bilan peaufiné · analyse Claude (payante, en doré).' }
   ];
 
@@ -302,7 +303,7 @@ svg text{fill:var(--tx3);font-size:10px}
       ops.push({ id: C.uid(), date, libelle: lib, montant, compte, source: 'import', statut: 'termine', cle: compte + '|' + (tag(b, 'FITID') || date + '|' + C.norm(lib) + '|' + montant.toFixed(2)) });
     });
     const bal = txt.match(/<LEDGERBAL>[\s\S]*?<BALAMT>([^<\r\n]+)[\s\S]*?<DTASOF>(\d{8})/i);
-    return { ops, soldes: bal ? { [compte]: { montant: C.num(bal[1].replace(',', '.')), date: bal[2].slice(0, 4) + '-' + bal[2].slice(4, 6) + '-' + bal[2].slice(6, 8) } } : {}, banque: 'OFX' };
+    return { banque: 'Banque Populaire', ops, soldes: bal ? { [compte]: { montant: C.num(bal[1].replace(',', '.')), date: bal[2].slice(0, 4) + '-' + bal[2].slice(4, 6) + '-' + bal[2].slice(6, 8) } } : {}, banque: 'OFX' };
   };
   C.importCSVGenerique = (txt, compte) => {
     const rows = C.csv(txt); let hi = rows.findIndex(r => r.some(c => /date/i.test(c)) && r.some(c => /montant|debit|débit|credit|crédit/i.test(c)));
@@ -318,6 +319,16 @@ svg text{fill:var(--tx3);font-size:10px}
       ops.push({ id: C.uid(), date, libelle: lib, montant, compte, source: 'import', statut: 'termine', cle: compte + '|' + date + '|' + C.norm(lib) + '|' + montant.toFixed(2) });
     });
     return { ops, soldes: {}, banque: 'CSV' };
+  };
+  C.estRevolut = txt => { const h = C.norm(txt.replace(/^\uFEFF/, '').split('\n')[0]); return h.includes('PRODUIT') && h.includes('DATE DE DEBUT'); };
+  C.importPour = (txt, banque, titulaire) => {
+    if (banque === 'rev') {
+      if (!C.estRevolut(txt)) throw new Error(/<OFX>|OFXHEADER/i.test(txt) ? "Ce fichier est un relevé OFX (Banque Populaire). Utilise le bouton « Relevé Banque Pop »." : "Ce fichier ne ressemble pas à un relevé Revolut. Dans l'appli Revolut : Relevé → Excel/CSV.");
+      return C.importRevolut(txt, titulaire);
+    }
+    if (C.estRevolut(txt)) throw new Error("Ce fichier est un relevé Revolut. Utilise le bouton « Relevé Revolut ».");
+    if (/<OFX>|OFXHEADER/i.test(txt)) return C.importOFX(txt, 'bp');
+    const r = C.importCSVGenerique(txt, 'bp'); r.banque = 'Banque Populaire'; return r;
   };
   C.detecter = (txt, nomFichier, titulaire) => {
     if (/<OFX>|OFXHEADER/i.test(txt)) return C.importOFX(txt, 'bp');
@@ -481,7 +492,7 @@ svg text{fill:var(--tx3);font-size:10px}
         <div><div class="tiny">Banque Populaire</div><div class="big ${bp < 0 ? 'v-rouge' : ''}">${eur(bp)}</div></div>
         <div><div class="tiny">Revolut</div><div class="big ${rev < 0 ? 'v-rouge' : ''}">${eur(rev)}</div></div>
       </div>
-      <div class="tiny" style="margin-top:6px">Réserve (intouchable) ${eur(S.soldes.res ? S.soldes.res.montant : 0)} · Livret A ${eur(S.soldes.livA ? S.soldes.livA.montant : 0)} · base : ${h(S.soldes.rev.source)} ${C.fr(S.soldes.rev.date)}</div>
+      <div class="tiny" style="margin-top:6px">Réserve (intouchable) ${eur(S.soldes.res ? S.soldes.res.montant : 0)} · Livret A ${eur(S.soldes.livA ? S.soldes.livA.montant : 0)} · base : ${h(S.soldes.rev.source)}${S.soldes.rev.source.includes("/") ? "" : " " + C.fr(S.soldes.rev.date)}</div>
       <div class="row" style="margin-top:10px;border-top:.5px solid var(--bd);padding-top:8px"><span class="small">Reste aujourd'hui</span><b class="${st.resteJour < 0 ? 'v-rouge' : 'v-vert'}">${eur(st.resteJour)}</b></div>
       <div class="tiny">dont ${C.ENV_JOUR.map(id => { const w = C.semaine(S, id), r = w.droitJour - C.depense(S, id, C.today(), C.today()); return h(C.envNom(S, id)) + ' <b class="' + (r <= 0 ? 'v-rouge' : '') + '">' + eur(Math.max(0, r)) + '</b>'; }).join(' · ')}</div>
       <div class="row"><span class="small">Reste cette semaine (3 enveloppes)</span><b class="${st.reste < 0 ? 'v-rouge' : ''}">${eur(st.reste)}</b></div>
@@ -490,13 +501,14 @@ svg text{fill:var(--tx3);font-size:10px}
     <details class="card" ${S.ops.length ? '' : 'open'}><summary>Comment ça marche</summary>
       <ol class="small muted" style="padding-left:18px;margin:8px 0 0">
         <li>Chaque lundi, exporte tes relevés Revolut (CSV) et Banque Pop (CSV ou OFX).</li>
-        <li>Importe-les dans Dépenses, classe les opérations « À classer » et valide la comparaison.</li>
+        <li>Importe chaque relevé avec son bouton (Banque Pop ou Revolut), classe les opérations « À classer » et valide la comparaison.</li>
         <li>Avant un achat, ouvre « Je peux acheter ? ».</li>
         <li>Pense à sauvegarder sur ton Drive depuis les Réglages.</li>
       </ol></details>
     <div class="grid2">
-      <button class="btn-l" data-a="import">${'⬆'} Importer un relevé</button>
-      <button class="btn-l" data-a="ajout">＋ Ajouter une dépense</button>
+      <button class="btn-l" data-a="import-bp">⬆ Relevé Banque Pop</button>
+      <button class="btn-l" data-a="import-rev">⬆ Relevé Revolut</button>
+      <button class="btn-l" data-a="ajout" style="grid-column:1/-1">＋ Ajouter une dépense</button>
       <button class="btn-l" data-a="tab" data-v="prevision" data-x="achat">🛒 Je peux acheter ?</button>
       <button class="btn-l" data-a="tab" data-v="bilan">▮ Voir le bilan</button>
     </div>
@@ -552,7 +564,8 @@ svg text{fill:var(--tx3);font-size:10px}
     if (U.dep === 'envies') body = vEnvies();
     else body = `<div class="card">${list.length ? list.slice(0, 200).map(opRow).join('') : `<p class="small muted">${U.dep === 'prevues' ? 'Aucune dépense prévue. Ajoute une dépense avec une date future.' : 'Aucune opération. Importe un relevé ou ajoute une dépense.'}</p>`}</div>
       ${U.dep === 'passees' ? `<label class="small muted"><input type="checkbox" data-c="internes" style="width:auto" ${U.internes ? 'checked' : ''}> Afficher les transferts internes et le crédit</label>` : ''}`;
-    return `<div class="grid2" style="margin-top:12px"><button class="btn-p" data-a="ajout">＋ Ajouter</button><button data-a="import">⬆ Importer un relevé</button></div>
+    return `<button class="btn-p" style="width:100%;margin-top:12px" data-a="ajout">＋ Ajouter une dépense</button>
+      <div class="grid2" style="margin-top:8px"><button data-a="import-bp">⬆ Relevé Banque Pop</button><button data-a="import-rev">⬆ Relevé Revolut</button></div>
       ${aClasser ? `<div class="verdict b-orange small" data-a="dep" data-v="passees">${aClasser} opération(s) à classer : touche-les pour choisir l'enveloppe.</div>` : ''}
       <div class="seg">${[['passees', 'Passées'], ['prevues', 'Prévues'], ['envies', 'Envies (' + S.envies.length + ')']].map(([k, l]) => `<button data-a="dep" data-v="${k}" class="${U.dep === k ? 'on' : ''}">${l}</button>`).join('')}</div>${body}
       <div class="row" style="margin-top:8px"><span class="tiny">Historique complet : ${S.ops.filter(o => o.source === 'manuel' && !o.supprime).length} saisies</span><button data-a="xlsx">Export Excel</button></div>`;
@@ -719,9 +732,9 @@ svg text{fill:var(--tx3);font-size:10px}
     try { if (navigator.canShare && navigator.canShare({ files: [file] })) { await navigator.share({ files: [file], title: nom }); return true; } } catch (e) { if (e.name === 'AbortError') return false; }
     const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = nom; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1500); return true;
   }
-  function doImport(txt, nom) {
+  function doImport(txt, nom, banque) {
     let res;
-    try { res = C.detecter(txt, nom, S.settings.titulaire); } catch (e) { U.importRes = { banque: nom, ajout: [], maj: [], doublons: 0, erreur: 'Fichier non reconnu : ' + e.message + '. Envoie-le à Claude pour adapter l\'import.' }; U.sheet = 'import'; return render(); }
+    try { res = C.importPour(txt, banque, S.settings.titulaire); } catch (e) { U.importRes = { banque: banque === 'rev' ? 'Revolut' : 'Banque Populaire', ajout: [], maj: [], doublons: 0, erreur: e.message + ' Rien n\'a été importé.' }; U.sheet = 'import'; return render(); }
     const r = C.integrer(S, res);
     r.banque = res.banque; r.aClasser = r.ajout.filter(o => o.env == null).length;
     const dep = r.ajout.filter(o => o.montant < 0 && !['interne', 'credit'].includes(o.env));
@@ -744,7 +757,8 @@ svg text{fill:var(--tx3);font-size:10px}
     'f-cpt': v => { lireForm(); U.form.compte = v; render(); },
     'f-env': v => { lireForm(); U.form.env = v; render(); },
     'f-save': () => { lireForm(); const f = U.form, m = parseFloat(String(f.montant).replace(',', '.')); if (!(m > 0)) { $('#f-err').textContent = 'Entre un montant d\'abord'; return; } if (!f.libelle.trim()) { $('#f-err').textContent = 'Entre un libellé'; return; } S.ops.push({ id: C.uid(), date: f.date || C.today(), libelle: f.libelle.trim(), montant: -Math.round(m * 100) / 100, compte: f.compte, env: f.env, source: 'manuel', commentaire: f.commentaire.trim() }); U.sheet = null; commit(); toast(f.date > C.today() ? 'Ajoutée aux dépenses prévues' : 'Dépense enregistrée'); },
-    import: () => pick('.csv,.ofx,.qif,.txt,text/csv', doImport),
+    'import-bp': () => pick('.csv,.ofx,.txt,text/csv', (txt, nom) => doImport(txt, nom, 'bp')),
+    'import-rev': () => pick('.csv,text/csv', (txt, nom) => doImport(txt, nom, 'rev')),
     'nt-esp': v => { const o = S.ops.find(x => x.id === v); o.compte = 'esp'; U.importRes.cmp.nonTrouvees = U.importRes.cmp.nonTrouvees.filter(x => x.id !== v); U.importRes.cmp.saisi += o.montant; U.importRes.cmp.ecart = U.importRes.cmp.reel - U.importRes.cmp.saisi; commit(); },
     'nt-del': v => { S.ops = S.ops.filter(x => x.id !== v); const c = U.importRes.cmp, o = c.nonTrouvees.find(x => x.id === v); c.nonTrouvees = c.nonTrouvees.filter(x => x.id !== v); c.saisi += o.montant; c.ecart = c.reel - c.saisi; commit(); },
     'cmp-ok': () => { C.validerComparaison(S, U.importRes.cmp); U.sheet = null; commit(); toast('Comparaison enregistrée'); },
