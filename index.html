@@ -72,10 +72,11 @@ svg text{fill:var(--tx3);font-size:10px}
 (function (root) {
   'use strict';
   const C = {};
-  C.VERSION = '1.2.1';
+  C.VERSION = '1.2.2';
   C.VERSIONS = [
     { v: '1.0', date: '29/11/2026', notes: "Première version : Accueil, Dépenses, Prévision, Bilan, Réglages · import CSV Revolut et OFX/CSV Banque Pop · comparaison saisies / relevé · export Excel · sauvegarde Drive · liste d'envies 48 h." },
     { v: '1.0.1', date: '29/11/2026', notes: 'Deux boutons d\'import séparés : relevé Banque Populaire et relevé Revolut, avec message clair si le fichier ne correspond pas à la banque choisie.' },
+    { v: '1.2.2', date: '29/11/2026', notes: "Bilan hebdo, analyse de la semaine : case à cocher par dépense pour la marquer justifiée (commentaire facultatif), liste « Justifiées » réversible, compteur, étape validée automatiquement quand tout est justifié, bouton « Tout justifier » · colonne « Justifiée » dans l'export Excel · correctif : un solde saisi à la main ne se voit plus retirer une seconde fois les paiements en attente." },
     { v: '1.2.1', date: '29/11/2026', notes: "Accueil : « Budget restant » au centre du camembert, « Solde Banque Pop » et « Solde Revolut » en dessous · date de début du suivi (Réglages → Budget) : les dépenses antérieures restent dans l'historique mais ne comptent plus dans les budgets." },
     { v: '1.2', date: '29/11/2026', notes: "Bilan hebdo du lundi (imports, analyse de la semaine, charges restantes, prévision avec simulateur et virement appliqué) · Accueil simplifié avec camembert Mois / Semaine / Jour · Réglages repliables, charges fixes avec montant cible, règles de tri regroupées par enveloppe · Livret A et réserve masqués." }
   ];
@@ -198,7 +199,9 @@ svg text{fill:var(--tx3);font-size:10px}
     const s = S.soldes[compteId]; if (!s) return 0;
     let v = s.montant; const t = C.today();
     S.ops.filter(o => o.compte === compteId && o.source === 'manuel' && !o.rapproche && !o.supprime && o.date > s.date && o.date <= t).forEach(o => { v += o.montant; });
-    S.ops.filter(o => o.compte === compteId && o.source === 'import' && o.statut === 'attente' && !o.supprime).forEach(o => { v += o.montant; });
+    // Paiements en attente : absents de la colonne Solde d'un relevé importé, mais déjà inclus dans un solde saisi à la main
+    const soldeManuel = !/Revolut|Banque Populaire|OFX|CSV/.test(s.source || '');
+    S.ops.filter(o => o.compte === compteId && o.source === 'import' && o.statut === 'attente' && !o.supprime && (!soldeManuel || o.date > s.date)).forEach(o => { v += o.montant; });
     S.settings.fixes.filter(f => f.compte === compteId).forEach(f => {
       for (let d = C.addDays(s.date, 1); d <= t; d = C.addDays(d, 1)) if (Number(d.slice(8)) === Math.min(f.jour, C.dim(d)) && !C.fixeVu(S, f, d.slice(0, 7))) v -= f.montant;
     });
@@ -262,9 +265,10 @@ svg text{fill:var(--tx3);font-size:10px}
     const reel = S.ops.filter(o => o.source === 'import' && o.montant < 0 && o.date >= from && o.date <= to && !hors.includes(o.env) && !o.supprime);
     const decl = S.ops.filter(o => o.source === 'manuel' && o.montant < 0 && o.date >= from && o.date <= to && !o.supprime);
     const rappr = new Set(S.ops.filter(o => o.rapproche).map(o => o.rapproche));
-    const nonJ = reel.filter(o => !rappr.has(o.id) && !(o.commentaire || '').trim());
+    const nonJ = reel.filter(o => !rappr.has(o.id) && !o.justifie && !(o.commentaire || '').trim());
+    const just = reel.filter(o => !rappr.has(o.id) && (o.justifie || (o.commentaire || '').trim()));
     const d = -C.somme(decl), r = -C.somme(reel);
-    return { from, to, declare: d, reel: r, ecart: r - d, nonJustifiees: nonJ };
+    return { from, to, declare: d, reel: r, ecart: r - d, nonJustifiees: nonJ, justifiees: just };
   };
   C.bilanSemaine = S => { const ws = C.weekStart(C.today()); S.bilans = S.bilans || {}; return S.bilans[ws] || (S.bilans[ws] = { ws }); };
   C.importsFaits = S => { const ws = C.weekStart(C.today()), di = S.derniersImports || {}; return { bp: di.bp && di.bp >= ws ? di.bp : null, rev: di.rev && di.rev >= ws ? di.rev : null, derniers: di }; };
@@ -471,7 +475,7 @@ svg text{fill:var(--tx3);font-size:10px}
   };
   C.exportClasseur = S => {
     const nomC = id => (S.settings.comptes.find(c => c.id === id) || {}).nom || id;
-    const statutCmp = o => o.source === 'manuel' ? (o.rapproche ? 'Rapprochée du relevé' : (o.compte === 'esp' ? 'Espèces' : 'Non retrouvée / en attente')) : (S.ops.some(s => s.rapproche === o.id) ? 'Concordante' : 'Relevé seul');
+    const statutCmp = o => o.source === 'manuel' ? (o.rapproche ? 'Rapprochée du relevé' : (o.compte === 'esp' ? 'Espèces' : 'Non retrouvée / en attente')) : (S.ops.some(s => s.rapproche === o.id) ? 'Concordante' : o.justifie || (o.commentaire || '').trim() ? 'Justifiée' : 'Relevé seul');
     const ops = [...S.ops].filter(o => !o.supprime).sort((a, b) => a.date < b.date ? 1 : -1);
     const r1 = [['Date', 'Libellé', 'Montant', 'Compte', 'Enveloppe', 'Origine', 'Statut', 'Comparaison', 'Commentaire']].concat(ops.map(o => [o.date, o.libelle, o.montant, nomC(o.compte), C.envNom(S, o.env), o.source === 'manuel' ? 'Saisie' : 'Relevé', o.date > C.today() ? 'Prévue' : (o.statut === 'attente' ? 'En attente' : 'Passée'), statutCmp(o), o.commentaire || '']));
     const r2 = [['Date', 'Compte', 'Du', 'Au', 'Saisi', 'Réel', 'Écart', 'Jamais saisies', 'Enveloppe concernée']].concat(S.comparaisons.map(c => [c.date, nomC(c.compte), c.from, c.to, c.saisi, c.reel, c.ecart, c.jamais, c.top ? C.envNom(S, c.top.env) : '']));
@@ -552,7 +556,7 @@ svg text{fill:var(--tx3);font-size:10px}
   }
   function vAccueil() {
     const vierge = !S.settings.salaireBase ? `<div class="verdict b-info"><b>Premier lancement</b><br>Charge ton fichier de configuration privé (suivi-comptes-config-initiale.json) : il contient ton Point 0. <button class="btn-p" style="margin-top:8px;width:100%" data-a="restore">Charger ma configuration</button></div>` : '';
-    const b = C.bilanSemaine(S), imp = C.importsFaits(S), faits = [imp.bp && imp.rev, b.ana, b.cha, b.prev].filter(Boolean).length;
+    const b = C.bilanSemaine(S), imp = C.importsFaits(S), faits = [imp.bp && imp.rev, anaFaite(b, C.analyseSemaine(S)), b.cha, b.prev].filter(Boolean).length;
     const lundi = C.parse(C.today()).getDay() === 1;
     const d = C.donut(S, U.donutP), bp = C.soldeTheorique(S, 'bp'), rev = C.soldeTheorique(S, 'rev');
     const sv = S.derniereSauvegarde ? C.diffDays(S.derniereSauvegarde.slice(0, 10), C.today()) : null;
@@ -572,9 +576,18 @@ svg text{fill:var(--tx3);font-size:10px}
     <details class="card" ${U.calOpen ? 'open' : ''} data-t="calOpen"><summary>Calendrier</summary>${vCal()}</details>`;
   }
   function badge(ok, txt, warn) { return `<span class="tag ${ok ? '' : warn ? 'warn' : ''}" style="${ok ? 'background:var(--okbg);color:var(--ok)' : ''}">${txt}</span>`; }
+  function justRow(o) {
+    const open = U.open === o.id;
+    let x = `<div class="op"><div class="row"><div data-a="open" data-v="${o.id}" style="flex:1;min-width:0;cursor:pointer"><div style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${h(o.libelle)} ${o.commentaire ? '💬' : ''}</div><div class="tiny">${C.fr(o.date)} <span class="tag ${o.env == null ? 'warn' : ''}">${h(C.envNom(S, o.env))}</span><span class="tag">${court(o.compte)}</span></div></div>
+      <b class="small" style="white-space:nowrap">${eur(o.montant)}</b><label style="display:flex;align-items:center;padding:6px 0 6px 8px" aria-label="Justifiée"><input type="checkbox" data-just="${o.id}" style="width:22px;height:22px" ${o.justifie || (o.commentaire || '').trim() ? 'checked' : ''}></label></div>`;
+    if (open) x += `<div style="margin-top:6px"><div class="chips">${[...ENVS().map(e => [e.id, e.nom]), ['fixe', 'Charge fixe'], ['interne', 'Transfert interne']].map(([k, l]) => `<button class="chip ${o.env === k ? 'on' : ''}" data-a="setenv" data-v="${o.id}" data-x="${k}">${l}</button>`).join('')}</div>
+      <label class="f">Pourquoi ? (facultatif)</label><textarea rows="2" data-c="comment" data-v="${o.id}" placeholder="Ex. cadeau, achat prévu, remboursé…">${h(o.commentaire || '')}</textarea></div>`;
+    return x + '</div>';
+  }
+  const anaFaite = (b, an) => !!b.ana || an.nonJustifiees.length === 0;
   function vHebdo() {
     const b = C.bilanSemaine(S), imp = C.importsFaits(S), an = C.analyseSemaine(S), ch = C.chargesRestantes(S);
-    const st = [imp.bp && imp.rev, !!b.ana, !!b.cha, !!b.prev], n = st.filter(Boolean).length;
+    const st = [imp.bp && imp.rev, anaFaite(b, an), !!b.cha, !!b.prev], n = st.filter(Boolean).length;
     const di = imp.derniers, sim = U.sim;
     if (sim.bj == null) sim.bj = S.settings.budgetJour || 15;
     if (sim.paie == null) { const p = C.dernierePaie(S); sim.paie = p ? p.montant : S.settings.salaireBase; }
@@ -590,11 +603,13 @@ svg text{fill:var(--tx3);font-size:10px}
     <div style="display:flex;gap:4px">${st.map(x => `<div style="flex:1;height:5px;border-radius:3px;background:${x ? 'var(--ok)' : 'var(--bd2)'}"></div>`).join('')}</div><p class="tiny" style="margin:4px 0 0">${n} étape${n > 1 ? 's' : ''} sur 4</p>
     ${sec('imp', '1. Imports', badge(st[0], st[0] ? 'fait' : 'à faire'), `${ligne('Banque Pop', di.bp ? 'importé le ' + C.fr(di.bp) : 'jamais importé', imp.bp ? 'v-vert' : 'v-orange')}${ligne('Revolut', di.rev ? 'importé le ' + C.fr(di.rev) : 'jamais importé', imp.rev ? 'v-vert' : 'v-orange')}
       <div class="grid2" style="margin-top:8px"><button data-a="import-bp">⬆ Relevé Banque Pop</button><button data-a="import-rev">⬆ Relevé Revolut</button></div>`)}
-    ${sec('ana', '2. Analyse de la semaine', badge(b.ana, an.nonJustifiees.length ? eur(-C.somme(an.nonJustifiees)) + ' non justifiés' : 'rien à signaler', !b.ana), `<p class="tiny" style="margin:0 0 4px">Du ${C.fr(an.from)} au ${C.fr(an.to)}</p>
+    ${sec('ana', '2. Analyse de la semaine', badge(st[1], an.nonJustifiees.length ? an.nonJustifiees.length + ' à justifier' : 'tout est justifié', true), `<p class="tiny" style="margin:0 0 4px">Du ${C.fr(an.from)} au ${C.fr(an.to)}</p>
       ${ligne('Déclaré (saisies)', eur(an.declare))}${ligne('Réel (relevés)', eur(an.reel))}${ligne('<b>Écart</b>', '<b>' + eur(an.ecart, true) + '</b>', an.ecart > 1 ? 'v-rouge' : 'v-vert')}
-      <h3 style="margin:10px 0 2px">Non justifiées (${an.nonJustifiees.length})</h3><p class="tiny" style="margin:0">Ni saisies, ni commentées. Touche une ligne pour la classer ou la commenter.</p>
-      ${an.nonJustifiees.map(opRow).join('') || '<p class="small muted">Aucune 👍</p>'}
-      <button style="width:100%;margin-top:8px" data-a="hstep" data-v="ana">${b.ana ? '✓ Vu' : 'Marquer comme vu'}</button>`)}
+      <p class="small" style="margin:10px 0 2px"><b>${an.nonJustifiees.length} à justifier</b> · ${an.justifiees.length} justifiée${an.justifiees.length > 1 ? 's' : ''}</p>
+      <p class="tiny" style="margin:0">Coche une dépense pour la marquer justifiée. Touche son nom pour corriger l'enveloppe ou ajouter un commentaire.</p>
+      ${an.nonJustifiees.map(justRow).join('') || '<p class="small v-vert">Tout est justifié 👍</p>'}
+      ${an.justifiees.length ? `<details style="margin-top:8px" ${U.hOpen.justif ? 'open' : ''} data-t="h:justif"><summary class="small muted">Justifiées (${an.justifiees.length})</summary>${an.justifiees.map(justRow).join('')}</details>` : ''}
+      ${an.nonJustifiees.length ? `<button style="width:100%;margin-top:8px" data-a="tout-just">Tout justifier (${an.nonJustifiees.length})</button>` : ''}`)}
     ${sec('cha', '3. Charges restantes du mois', badge(b.cha, eur(ch.reduce((a, c) => a + c.montant, 0))), `<p class="tiny" style="margin:0 0 4px">D'ici la paie du ${C.fr(jp.salaire)}</p>
       <h3 style="margin:6px 0 2px">Banque Pop · ${eur(jp.chBP)}</h3>${chBP.map(c => ligne(C.fr(c.date) + ' · ' + h(c.libelle), eur(c.montant))).join('') || '<p class="small muted">Plus rien à prélever.</p>'}
       <h3 style="margin:10px 0 2px">Revolut · ${eur(jp.chRev)}</h3>${chRev.map(c => ligne(C.fr(c.date) + ' · ' + h(c.libelle), eur(c.montant))).join('') || '<p class="small muted">Plus rien à prélever.</p>'}
@@ -901,6 +916,7 @@ svg text{fill:var(--tx3);font-size:10px}
     'envie-ok': v => { const e = S.envies.find(x => x.id === v); S.envies = S.envies.filter(x => x.id !== v); U.form = { montant: e.montant, date: C.today(), libelle: e.libelle, compte: e.compte || 'rev', env: e.env, commentaire: '' }; U.sheet = 'form'; commit(); },
     'envie-ko': v => { const e = S.envies.find(x => x.id === v); S.envies = S.envies.filter(x => x.id !== v); S.enviesAbandonnees = (S.enviesAbandonnees || 0) + e.montant; commit(); toast(eur(e.montant) + ' économisés 👏'); },
     donut: v => { U.donutP = v; render(); },
+    'tout-just': () => { C.analyseSemaine(S).nonJustifiees.forEach(o => { o.justifie = C.today(); }); C.bilanSemaine(S).ana = true; commit(); toast('Toutes les dépenses sont justifiées'); },
     hstep: v => { const b = C.bilanSemaine(S); b[v] = !b[v]; commit(); },
     simmode: v => { U.sim.mode = v; render(); },
     'sim-appsem': () => { const b = C.bilanSemaine(S); S.virementsSemaine[C.weekStart(C.today())] = Math.round(U.sim.bj * 7 * 100) / 100; S.settings.budgetJour = U.sim.bj; b.prev = true; commit(); toast('Virement de la semaine : ' + eur(U.sim.bj * 7)); },
@@ -923,12 +939,13 @@ svg text{fill:var(--tx3);font-size:10px}
   });
   document.addEventListener('change', e => {
     const el = e.target, d = el.dataset;
-    if (d.c === 'comment') { S.ops.find(x => x.id === d.v).commentaire = el.value; save(); return; }
+    if (d.c === 'comment') { S.ops.find(x => x.id === d.v).commentaire = el.value; return commit(); }
     if (d.c === 'internes') { U.internes = el.checked; return render(); }
     if (d.s) { S.settings[d.s] = Number(el.value); return commit(); }
     if (d.env !== undefined) { S.settings.enveloppes[Number(d.env)].pct = Number(el.value); return commit(); }
     if (d.solde) { S.soldes[d.solde] = { montant: Number(el.value), date: C.today(), source: 'Saisie manuelle' }; return commit(); }
     if (d.fx !== undefined) { const f = S.settings.fixes[Number(d.fx)]; f[d.k] = d.k === 'cible' ? (el.value === '' ? null : Number(el.value)) : ['montant', 'jour'].includes(d.k) ? Number(el.value) : el.value; return commit(); }
+    if (d.just) { const o = S.ops.find(x => x.id === d.just); o.justifie = el.checked ? C.today() : null; if (!el.checked) { o.commentaire = ''; C.bilanSemaine(S).ana = false; } return commit(); }
     if (d.sd) { S.settings[d.sd] = el.value || null; return commit(); }
     if (d.set) { S.settings[d.set] = el.checked; return commit(); }
     if (d.sim && d.sim !== 'bj') { if (d.sim === 'ev') C.bilanSemaine(S).ev = Number(el.value) || 0; else U.sim[d.sim] = d.sim === 'resil' ? el.checked : Number(el.value) || 0; save(); const o = $('#sim-out'); if (o) o.innerHTML = simOut(U.sim); return; }
