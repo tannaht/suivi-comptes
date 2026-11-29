@@ -1,0 +1,792 @@
+<!DOCTYPE html>
+<html lang="fr"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Suivi Comptes</title>
+<meta name="theme-color" content="#f4f3ef" media="(prefers-color-scheme: light)"><meta name="theme-color" content="#121211" media="(prefers-color-scheme: dark)">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="apple-mobile-web-app-title" content="Comptes">
+<link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="apple-touch-icon.png"><link rel="icon" href="icon-192.png">
+<style>:root{--bg:#f4f3ef;--card:#fff;--tx:#1f1e1c;--tx2:#6b6a66;--tx3:#9a9893;--bd:rgba(0,0,0,.09);--bd2:rgba(0,0,0,.18);--acc:#185FA5;--accbg:#E6F1FB;--ok:#3B6D11;--okbg:#EAF3DE;--warn:#854F0B;--warnbg:#FAEEDA;--bad:#A32D2D;--badbg:#FCEBEB;--neu:#efeee9;--gold:#854F0B;--goldbg:#FAEEDA;--goldbd:#EF9F27;--c1:#378ADD;--c2:#D4537E;--c3:#7F77DD;--c4:#1D9E75;--c5:#888780}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#121211;--card:#1d1d1b;--tx:#ecebe7;--tx2:#a5a49f;--tx3:#75746f;--bd:rgba(255,255,255,.08);--bd2:rgba(255,255,255,.2);--acc:#85B7EB;--accbg:#0C2A48;--ok:#97C459;--okbg:#1d2e0c;--warn:#EF9F27;--warnbg:#3a2504;--bad:#F09595;--badbg:#3b1414;--neu:#2a2a27;--gold:#FAC775;--goldbg:#3a2504;--goldbd:#BA7517}}
+:root[data-theme=dark]{--bg:#121211;--card:#1d1d1b;--tx:#ecebe7;--tx2:#a5a49f;--tx3:#75746f;--bd:rgba(255,255,255,.08);--bd2:rgba(255,255,255,.2);--acc:#85B7EB;--accbg:#0C2A48;--ok:#97C459;--okbg:#1d2e0c;--warn:#EF9F27;--warnbg:#3a2504;--bad:#F09595;--badbg:#3b1414;--neu:#2a2a27;--gold:#FAC775;--goldbg:#3a2504;--goldbd:#BA7517}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;background:var(--bg);color:var(--tx);font:15px/1.45 -apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",Roboto,sans-serif}
+#app{max-width:520px;margin:0 auto;padding:0 14px calc(28px + env(safe-area-inset-bottom))}
+header{position:sticky;top:0;z-index:5;background:var(--bg);padding-top:env(safe-area-inset-top);margin:0 -14px;border-bottom:.5px solid var(--bd)}
+nav{display:grid;grid-template-columns:repeat(4,1fr) 44px}
+nav button{border:0;background:none;color:var(--tx2);font-size:11px;padding:8px 0 7px;border-bottom:2px solid transparent;border-radius:0}
+nav button svg{display:block;margin:0 auto 2px;width:22px;height:22px}
+nav button.on{color:var(--acc);border-bottom-color:var(--acc)}
+h2{font-size:17px;font-weight:600;margin:18px 0 8px}
+h3{font-size:14px;font-weight:600;margin:16px 0 6px}
+.card{background:var(--card);border:.5px solid var(--bd);border-radius:14px;padding:12px 14px;margin:10px 0}
+.muted{color:var(--tx2)}.small{font-size:12px}.tiny{font-size:11px;color:var(--tx3)}
+.row{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.big{font-size:26px;font-weight:600;letter-spacing:-.5px}
+button,.btn{font:inherit;font-size:14px;color:var(--tx);background:var(--card);border:.5px solid var(--bd2);border-radius:10px;padding:9px 12px;cursor:pointer}
+button:active{transform:scale(.98)}
+.btn-p{background:var(--acc);color:var(--card);border-color:var(--acc);font-weight:600}
+.btn-l{text-align:left;display:flex;align-items:center;gap:8px}
+input,select,textarea{font:inherit;font-size:16px;color:var(--tx);background:var(--card);border:.5px solid var(--bd2);border-radius:10px;padding:8px 10px;width:100%}
+textarea{resize:vertical}
+label.f{display:block;font-size:12px;color:var(--tx2);margin:10px 0 4px}
+.seg{display:flex;gap:3px;background:var(--neu);border-radius:10px;padding:3px;margin:8px 0}
+.seg button{flex:1;border:0;background:none;color:var(--tx2);font-size:13px;padding:6px 2px;border-radius:8px}
+.seg button.on{background:var(--card);color:var(--tx);font-weight:600}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chip{font-size:13px;padding:6px 10px;border-radius:9px}
+.chip.on{background:var(--accbg);color:var(--acc);border-color:var(--acc)}
+.tag{display:inline-block;font-size:11px;padding:1px 7px;border-radius:6px;background:var(--neu);color:var(--tx2);margin-right:4px}
+.tag.warn{background:var(--warnbg);color:var(--warn)}
+.op{padding:9px 0;border-bottom:.5px solid var(--bd)}
+.op:last-child{border-bottom:0}
+.op .m{font-weight:600;white-space:nowrap}
+.pos{color:var(--ok)}.neg{color:var(--tx)}
+.interne{opacity:.55}
+.v-vert{color:var(--ok)}.v-orange{color:var(--warn)}.v-rouge{color:var(--bad)}
+.b-vert{background:var(--okbg);color:var(--ok)}.b-orange{background:var(--warnbg);color:var(--warn)}.b-rouge{background:var(--badbg);color:var(--bad)}.b-info{background:var(--accbg);color:var(--acc)}
+.verdict{border-radius:10px;padding:9px 11px;font-size:14px;margin-top:8px}
+.bar{position:relative;height:9px;border-radius:5px;background:var(--neu);margin-top:5px}
+.bar>i{display:block;height:9px;border-radius:5px}
+.bar>b{position:absolute;top:-3px;width:2px;height:15px;background:var(--tx)}
+.cal{display:grid;grid-template-columns:repeat(7,1fr);gap:2px;text-align:center}
+.cal div{font-size:13px;padding:6px 0;border-radius:8px}
+.cal .h{font-size:11px;color:var(--tx3)}
+.cal .t{background:var(--accbg);color:var(--acc);font-weight:600}
+.cal .sel{outline:1.5px solid var(--acc)}
+.dot{width:6px;height:6px;border-radius:3px;margin:3px auto 0;background:transparent}
+.d-vert{background:var(--ok)}.d-orange{background:var(--warn)}.d-rouge{background:var(--bad)}.d-prevu{background:var(--acc)}
+details summary{cursor:pointer;font-weight:600}
+.gold{background:var(--goldbg);color:var(--gold);border:.5px solid var(--goldbd)}
+.sheet-bg{position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:20;display:flex;align-items:flex-end;justify-content:center}
+.sheet{background:var(--bg);width:100%;max-width:520px;max-height:92vh;overflow:auto;border-radius:18px 18px 0 0;padding:16px 14px calc(20px + env(safe-area-inset-bottom))}
+.toast{position:fixed;left:50%;bottom:calc(24px + env(safe-area-inset-bottom));transform:translateX(-50%);background:var(--tx);color:var(--bg);padding:9px 16px;border-radius:20px;font-size:14px;z-index:30;max-width:90%}
+.legend{display:flex;flex-wrap:wrap;gap:4px 10px;font-size:11px;color:var(--tx2);margin-top:6px}
+.legend i{display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:4px;vertical-align:-1px}
+svg text{fill:var(--tx3);font-size:10px}
+.hide{display:none}
+</style></head>
+<body><div id="app"><header><nav id="nav"></nav></header><main id="main"></main></div><div id="sheet" class="hide"></div>
+<script>/* Suivi Comptes — logique métier (sans interface). Fonctionne dans le navigateur et sous Node pour les tests. */
+(function (root) {
+  'use strict';
+  const C = {};
+  C.VERSION = '1.0';
+  C.VERSIONS = [
+    { v: '1.0', date: '29/11/2026', notes: "Première version : Accueil, Dépenses, Prévision, Bilan, Réglages · import CSV Revolut et OFX/CSV Banque Pop · comparaison saisies / relevé · export Excel · sauvegarde Drive · liste d'envies 48 h." },
+    { v: '1.1', date: 'à venir', notes: 'Bilan peaufiné · analyse Claude (payante, en doré).' }
+  ];
+
+  /* ---------- Dates ---------- */
+  let _today = null;
+  C.setToday = d => { _today = d; };
+  const pad = n => String(n).padStart(2, '0');
+  C.iso = d => d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
+  C.today = () => _today || C.iso(new Date());
+  C.parse = s => { const [y, m, d] = s.slice(0, 10).split('-').map(Number); return new Date(y, m - 1, d); };
+  C.addDays = (s, n) => { const d = C.parse(s); d.setDate(d.getDate() + n); return C.iso(d); };
+  C.diffDays = (a, b) => Math.round((C.parse(b) - C.parse(a)) / 86400000);
+  C.dim = s => { const d = C.parse(s); return new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate(); };
+  C.monthStart = s => s.slice(0, 8) + '01';
+  C.monthEnd = s => s.slice(0, 8) + pad(C.dim(s));
+  C.addMonths = (s, n) => { const d = C.parse(C.monthStart(s)); d.setMonth(d.getMonth() + n); return C.iso(d); };
+  C.weekStart = s => { const d = C.parse(s); const wd = (d.getDay() + 6) % 7; d.setDate(d.getDate() - wd); return C.iso(d); };
+  C.fr = s => s.slice(8, 10) + '/' + s.slice(5, 7);
+  C.MOIS = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'];
+  C.MOIS_C = ['Janv', 'Févr', 'Mars', 'Avr', 'Mai', 'Juin', 'Juil', 'Août', 'Sept', 'Oct', 'Nov', 'Déc'];
+  C.JOURS = ['dimanche', 'lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi'];
+  C.eur = (n, signe) => { const v = Math.round(n * 100) / 100; const s = Math.abs(v).toLocaleString('fr-FR', { minimumFractionDigits: v % 1 ? 2 : 0, maximumFractionDigits: 2 }); return (v < 0 ? '-' : (signe && v > 0 ? '+' : '')) + s + ' €'; };
+  C.uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+  C.norm = s => (s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toUpperCase().replace(/\s+/g, ' ').trim();
+
+  /* ---------- État par défaut (vierge : aucune donnée personnelle dans le code) ---------- */
+  C.ENV_JOUR = ['nour', 'plai', 'tran'];
+  C.defaultState = () => ({
+    schema: 1,
+    settings: {
+      theme: 'auto', titulaire: '', salaireBase: 0, jourSalaire: 27, seuilJuste: 50,
+      virementJour: 1, virementMontant: 0,
+      enveloppes: [
+        { id: 'nour', nom: 'Nourriture', pct: 40, mode: 'jour' },
+        { id: 'plai', nom: 'Plaisirs', pct: 25, mode: 'jour' },
+        { id: 'tran', nom: 'Transport', pct: 15, mode: 'jour' },
+        { id: 'epar', nom: 'Épargne', pct: 10, mode: 'virement' },
+        { id: 'impr', nom: 'Imprévus', pct: 10, mode: 'virement' }
+      ],
+      comptes: [
+        { id: 'bp', nom: 'Banque Populaire' },
+        { id: 'rev', nom: 'Revolut' },
+        { id: 'livA', nom: 'Livret A', epargne: true },
+        { id: 'res', nom: 'Compte boosté (réserve)', reserve: true },
+        { id: 'esp', nom: 'Espèces' }
+      ],
+      fixes: [],
+      regles: [
+        ['UBER EATS', 'plai'], ['DELIVEROO', 'plai'], ['SEPHORA', 'plai'], ['AMAZON', 'plai'], ['VINTED', 'plai'],
+        ['APPLE', 'plai'], ['OPENAI', 'plai'], ['BOULANGER', 'plai'], ['FNAC', 'plai'], ['ZARA', 'plai'],
+        ['CARREFOUR', 'nour'], ['LECLERC', 'nour'], ['AUCHAN', 'nour'], ['LIDL', 'nour'], ['ALDI', 'nour'],
+        ['INTERMARCHE', 'nour'], ['MONOPRIX', 'nour'], ['FRANPRIX', 'nour'], ['PICARD', 'nour'], ['BOULANGERIE', 'nour'], ['GRAND FRAIS', 'nour'],
+        ['TOTAL ACCESS', 'tran'], ['ESSO', 'tran'], ['SHELL', 'tran'], ['STATION', 'tran'], ['PEAGE', 'tran'], ['SANEF', 'tran'], ['APRR', 'tran']
+      ].map(r => ({ motif: r[0], env: r[1] })),
+      api: { credit: 0, limiteSemaine: 0.5 }
+    },
+    soldes: {
+      bp: { montant: 0, date: '2026-01-01', source: 'à renseigner' }, rev: { montant: 0, date: '2026-01-01', source: 'à renseigner' },
+      res: { montant: 0, date: '2026-01-01', source: 'à renseigner' }, livA: { montant: 0, date: '2026-01-01', source: 'à renseigner' }, esp: { montant: 0, date: '2026-01-01', source: '' }
+    },
+    ops: [], envies: [], comparaisons: [], derniereSauvegarde: null, enviesAbandonnees: 0
+  });
+
+  C.migrate = s => { const d = C.defaultState(); if (!s || typeof s !== 'object') return d; for (const k in d) if (!(k in s)) s[k] = d[k]; for (const k in d.settings) if (!(k in s.settings)) s.settings[k] = d.settings[k]; return s; };
+
+  /* ---------- Budget ---------- */
+  C.env = (S, id) => S.settings.enveloppes.find(e => e.id === id);
+  C.ENV_LABEL = { fixe: 'Charge fixe', revenu: 'Revenu', interne: 'Transfert interne', credit: 'Crédit', epar: 'Épargne', impr: 'Imprévus' };
+  C.envNom = (S, id) => { const e = C.env(S, id); return e ? e.nom : (C.ENV_LABEL[id] || 'À classer'); };
+  C.totalFixes = (S, compte) => S.settings.fixes.filter(f => !compte || f.compte === compte).reduce((a, f) => a + f.montant, 0);
+  C.resteAVivre = S => S.settings.salaireBase - C.totalFixes(S);
+  C.budgetMois = (S, envId) => { const e = C.env(S, envId); return e ? C.resteAVivre(S) * e.pct / 100 : 0; };
+  C.budgetJour = (S, envId, dateStr) => C.budgetMois(S, envId) / C.dim(dateStr || C.today());
+  C.virementConseille = S => C.ENV_JOUR.reduce((a, id) => a + C.budgetMois(S, id), 0) * 12 / 52;
+
+  /* Opérations comptées dans les dépenses (évite le double comptage saisie + relevé) */
+  C.compte = op => !op.rapproche && !op.supprime;
+  C.depenses = (S, from, to, envs) => S.ops.filter(o => C.compte(o) && o.montant < 0 && o.date >= from && o.date <= to && (!envs || envs.includes(o.env)) && o.date <= C.today());
+  C.somme = arr => arr.reduce((a, o) => a + o.montant, 0);
+  C.depense = (S, envId, from, to) => -C.somme(C.depenses(S, from, to, [envId]));
+
+  C.semaine = (S, envId) => {
+    const t = C.today(), ws = C.weekStart(t), we = C.addDays(ws, 6);
+    const budget = C.budgetJour(S, envId, t) * 7, dep = C.depense(S, envId, ws, we);
+    const joursRest = C.diffDays(t, we) + 1;
+    const depAvant = C.depense(S, envId, ws, C.addDays(t, -1));
+    const resteDebutJour = budget - depAvant;
+    return { budget, dep, reste: budget - dep, joursRest, droitJour: Math.max(0, resteDebutJour) / joursRest, ecoule: (7 - joursRest + 1) / 7 };
+  };
+  C.semaineTotal = S => {
+    const r = { budget: 0, dep: 0, reste: 0, droitJour: 0, depJour: 0 };
+    const t = C.today();
+    C.ENV_JOUR.forEach(id => { const w = C.semaine(S, id); r.budget += w.budget; r.dep += w.dep; r.reste += w.reste; r.droitJour += w.droitJour; r.depJour += C.depense(S, id, t, t); });
+    r.resteJour = r.droitJour - r.depJour; return r;
+  };
+  C.jauge = (S, envId, from, to) => {
+    const t = C.today(), jours = C.diffDays(from, to) + 1;
+    const budget = C.budgetJour(S, envId, from) * jours;
+    const dep = C.depense(S, envId, from, to);
+    const ecoule = Math.min(1, Math.max(0, (C.diffDays(from, t) + 1) / jours));
+    const pct = budget ? dep / budget : 0;
+    const etat = pct > 1 || pct > ecoule + 0.15 ? 'rouge' : pct > ecoule ? 'orange' : 'vert';
+    return { budget, dep, pct, ecoule, etat };
+  };
+  C.etatJour = (S, d) => {
+    const prevues = S.ops.some(o => o.date === d && !o.supprime && d > C.today());
+    if (d > C.today()) return prevues ? 'prevu' : '';
+    const dep = C.ENV_JOUR.reduce((a, id) => a + C.depense(S, id, d, d), 0);
+    if (!dep) return d >= (S.ops.length ? S.ops.reduce((m, o) => o.date < m ? o.date : m, '9999') : '9999') ? 'vert' : '';
+    const droit = C.ENV_JOUR.reduce((a, id) => a + C.budgetJour(S, id, d), 0);
+    return dep <= droit ? 'vert' : dep <= droit * 1.3 ? 'orange' : 'rouge';
+  };
+
+  /* ---------- Solde théorique ---------- */
+  C.fixeVu = (S, f, mois) => S.ops.some(o => o.fixeId === f.id && o.date.slice(0, 7) === mois && !o.supprime);
+  C.soldeTheorique = (S, compteId) => {
+    const s = S.soldes[compteId]; if (!s) return 0;
+    let v = s.montant; const t = C.today();
+    S.ops.filter(o => o.compte === compteId && o.source === 'manuel' && !o.rapproche && !o.supprime && o.date > s.date && o.date <= t).forEach(o => { v += o.montant; });
+    S.settings.fixes.filter(f => f.compte === compteId).forEach(f => {
+      for (let d = C.addDays(s.date, 1); d <= t; d = C.addDays(d, 1)) if (Number(d.slice(8)) === Math.min(f.jour, C.dim(d)) && !C.fixeVu(S, f, d.slice(0, 7))) v -= f.montant;
+    });
+    return v;
+  };
+
+  /* ---------- Projection jour par jour ---------- */
+  C.projection = (S, compteId, jusqua, extra) => {
+    const t = C.today(), st = S.settings, out = [];
+    let bp = C.soldeTheorique(S, 'bp'), rev = C.soldeTheorique(S, 'rev');
+    const revFixes = C.totalFixes(S, 'rev');
+    const quot = C.ENV_JOUR.reduce((a, id) => a + C.budgetJour(S, id, t), 0);
+    for (let d = C.addDays(t, 1); d <= jusqua; d = C.addDays(d, 1)) {
+      const jm = Number(d.slice(8)), dim = C.dim(d), ev = [];
+      st.fixes.forEach(f => { if (jm === Math.min(f.jour, dim) && !C.fixeVu(S, f, d.slice(0, 7))) { if (f.compte === 'bp') bp -= f.montant; else if (f.compte === 'rev') rev -= f.montant; ev.push([f.libelle, -f.montant, f.compte]); } });
+      if (jm === 1) { const ep = C.budgetMois(S, 'epar') + C.budgetMois(S, 'impr'); bp -= ep; ev.push(['Virement Livret A (épargne + imprévus)', -ep, 'bp']); bp -= revFixes; rev += revFixes; ev.push(['Virement Revolut (charges Revolut)', -revFixes, 'bp']); }
+      if (C.parse(d).getDay() === st.virementJour) { bp -= st.virementMontant; rev += st.virementMontant; ev.push(['Virement Revolut hebdo', -st.virementMontant, 'bp']); }
+      if (jm === Math.min(st.jourSalaire, dim)) { bp += st.salaireBase; ev.push(['Salaire (base prudente)', st.salaireBase, 'bp']); }
+      rev -= quot;
+      S.ops.filter(o => o.date === d && !o.supprime && o.source === 'manuel').forEach(o => { if (o.compte === 'bp') bp += o.montant; else if (o.compte === 'rev') rev += o.montant; ev.push([o.libelle + ' (prévu)', o.montant, o.compte]); });
+      if (extra && d === C.addDays(t, 1)) { if (extra.compte === 'bp') bp -= extra.montant; if (extra.compte === 'rev') bp -= extra.depassement; }
+      out.push({ d, bp, rev, tous: bp + rev, ev });
+    }
+    return out;
+  };
+  C.prochainSalaire = S => { const t = C.today(), j = S.settings.jourSalaire; let d = t.slice(0, 8) + pad(Math.min(j, C.dim(t))); if (d <= t) { const n = C.addMonths(t, 1); d = n.slice(0, 8) + pad(Math.min(j, C.dim(n))); } return d; };
+  C.pointBas = (S, extra) => {
+    const p = C.projection(S, 'bp', C.addDays(C.prochainSalaire(S), -1), extra);
+    let min = { v: C.soldeTheorique(S, 'bp') - (extra ? (extra.compte === 'bp' ? extra.montant : extra.compte === 'rev' ? extra.depassement : 0) : 0), d: C.today() };
+    p.forEach(x => { if (x.bp < min.v) min = { v: x.bp, d: x.d }; });
+    return min;
+  };
+
+  /* ---------- Je peux acheter ? ---------- */
+  C.peuxAcheter = (S, montant, envId, compteId) => {
+    let reste;
+    if (envId === 'impr' || envId === 'epar') { const ms = C.monthStart(C.today()); reste = C.budgetMois(S, envId) - C.depense(S, envId, ms, C.monthEnd(ms)); }
+    else reste = C.semaine(S, envId).reste;
+    const depassement = Math.max(0, montant - Math.max(0, reste));
+    const env = { ok: montant <= reste, reste, depassement };
+    let fin = null;
+    if (compteId !== 'esp') {
+      const pb = C.pointBas(S, { montant, depassement, compte: compteId });
+      const seuil = S.settings.seuilJuste;
+      fin = { min: pb.v, date: pb.d, etat: pb.v < 0 ? 'rouge' : pb.v < seuil ? 'orange' : 'vert' };
+    }
+    return { env, fin };
+  };
+
+  /* ---------- Classement ---------- */
+  C.regleMatch = (motif, libelle) => { const m = C.norm(motif); if (!m) return false; return new RegExp('(^|[^A-Z0-9])' + m.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '($|[^A-Z0-9])').test(C.norm(libelle)); };
+  C.classer = (S, op) => {
+    for (const f of S.settings.fixes) if (f.compte === op.compte && f.motif && f.motif.split('|').some(m => C.regleMatch(m, op.libelle)) && Math.abs(-op.montant - f.montant) <= Math.max(1, f.montant * 0.1)) { op.env = 'fixe'; op.fixeId = f.id; return op; }
+    for (const r of S.settings.regles) if (C.regleMatch(r.motif, op.libelle)) { op.env = r.env; return op; }
+    op.env = op.montant > 0 ? 'revenu' : null; return op;
+  };
+
+  /* ---------- Lecture CSV ---------- */
+  C.csv = (txt, sep) => {
+    txt = txt.replace(/^﻿/, ''); sep = sep || ((txt.split('\n')[0].match(/;/g) || []).length > (txt.split('\n')[0].match(/,/g) || []).length ? ';' : ',');
+    const rows = []; let row = [], cur = '', q = false;
+    for (let i = 0; i < txt.length; i++) {
+      const c = txt[i];
+      if (q) { if (c === '"') { if (txt[i + 1] === '"') { cur += '"'; i++; } else q = false; } else cur += c; }
+      else if (c === '"') q = true; else if (c === sep) { row.push(cur); cur = ''; }
+      else if (c === '\n' || c === '\r') { if (c === '\r' && txt[i + 1] === '\n') i++; row.push(cur); if (row.some(x => x !== '')) rows.push(row); row = []; cur = ''; }
+      else cur += c;
+    }
+    row.push(cur); if (row.some(x => x !== '')) rows.push(row);
+    return rows;
+  };
+  C.num = s => { s = String(s || '').replace(/\s| |€/g, ''); if (/,\d{1,2}$/.test(s)) s = s.replace(/\./g, '').replace(',', '.'); return parseFloat(s) || 0; };
+  C.dateFr = s => { s = (s || '').trim(); let m = s.match(/^(\d{4})-(\d{2})-(\d{2})/); if (m) return m[1] + '-' + m[2] + '-' + m[3]; m = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{2,4})/); if (m) return (m[3].length === 2 ? '20' + m[3] : m[3]) + '-' + pad(m[2]) + '-' + pad(m[1]); return null; };
+
+  const INTERNE_REV = [/^A EUR COMPTE BOOSTE$/, /^RETRAIT DEPUIS UNE POCKET$/, /POCKET/];
+  C.importRevolut = (txt, titulaire) => {
+    const tit = C.norm(titulaire);
+    const rows = C.csv(txt, ','), h = rows[0].map(C.norm), ix = n => h.indexOf(C.norm(n));
+    const I = { type: ix('Type'), prod: ix('Produit'), deb: ix('Date de début'), fin: ix('Date de fin'), desc: ix('Description'), mt: ix('Montant'), fr: ix('Frais'), et: ix('État'), so: ix('Solde') };
+    const ops = []; let soldeRev = null, soldeRes = null;
+    rows.slice(1).forEach(r => {
+      if (r.length < 8) return;
+      const prod = C.norm(r[I.prod]), statut = C.norm(r[I.et]);
+      if (statut.startsWith('ANNUL') || statut.startsWith('REVERT') || statut.startsWith('REFUS')) return;
+      const montant = Math.round((C.num(r[I.mt]) - C.num(r[I.fr])) * 100) / 100;
+      const solde = r[I.so] !== '' ? C.num(r[I.so]) : null, finD = r[I.fin] || '';
+      if (prod === 'DEPOT') { if (solde !== null && (!soldeRes || finD >= soldeRes.t)) soldeRes = { v: solde, t: finD }; return; }
+      if (solde !== null && (!soldeRev || finD >= soldeRev.t)) soldeRev = { v: solde, t: finD };
+      if (!montant) return;
+      const lib = (r[I.desc] || '').replace(/\s+/g, ' ').trim(), libN = C.norm(lib), type = C.norm(r[I.type]);
+      const op = { id: C.uid(), date: r[I.deb].slice(0, 10), libelle: lib, montant, compte: 'rev', source: 'import', statut: statut === 'TERMINE' ? 'termine' : 'attente', cle: 'rev|' + r[I.deb] + '|' + libN + '|' + montant.toFixed(2) };
+      if (INTERNE_REV.some(re => re.test(libN)) || (tit && (libN === 'TO ' + tit || /^PAIEMENT ENVOYE PAR (M |MME )?/.test(libN) && libN.endsWith(tit)))) op.env = 'interne';
+      else if (type === 'LOAN') op.env = 'credit';
+      else if (type === 'DAB') op.env = 'interne', op.libelle = lib + ' (vers espèces)';
+      ops.push(op);
+    });
+    return { ops, soldes: { rev: soldeRev && { montant: soldeRev.v, date: soldeRev.t.slice(0, 10) }, res: soldeRes && { montant: soldeRes.v, date: soldeRes.t.slice(0, 10) } }, banque: 'Revolut' };
+  };
+  C.importOFX = (txt, compte) => {
+    const ops = [], tag = (b, t) => { const m = b.match(new RegExp('<' + t + '>([^<\\r\\n]*)', 'i')); return m ? m[1].trim() : ''; };
+    (txt.match(/<STMTTRN>[\s\S]*?(<\/STMTTRN>|(?=<STMTTRN>)|(?=<\/BANKTRANLIST>))/gi) || []).forEach(b => {
+      const d = tag(b, 'DTPOSTED'), montant = C.num(tag(b, 'TRNAMT').replace(',', '.'));
+      const lib = [tag(b, 'NAME'), tag(b, 'MEMO')].filter(Boolean).join(' ').replace(/\s+/g, ' ');
+      if (!d || !montant) return;
+      const date = d.slice(0, 4) + '-' + d.slice(4, 6) + '-' + d.slice(6, 8);
+      ops.push({ id: C.uid(), date, libelle: lib, montant, compte, source: 'import', statut: 'termine', cle: compte + '|' + (tag(b, 'FITID') || date + '|' + C.norm(lib) + '|' + montant.toFixed(2)) });
+    });
+    const bal = txt.match(/<LEDGERBAL>[\s\S]*?<BALAMT>([^<\r\n]+)[\s\S]*?<DTASOF>(\d{8})/i);
+    return { ops, soldes: bal ? { [compte]: { montant: C.num(bal[1].replace(',', '.')), date: bal[2].slice(0, 4) + '-' + bal[2].slice(4, 6) + '-' + bal[2].slice(6, 8) } } : {}, banque: 'OFX' };
+  };
+  C.importCSVGenerique = (txt, compte) => {
+    const rows = C.csv(txt); let hi = rows.findIndex(r => r.some(c => /date/i.test(c)) && r.some(c => /montant|debit|débit|credit|crédit/i.test(c)));
+    if (hi < 0) throw new Error('Colonnes Date / Montant introuvables');
+    const h = rows[hi].map(C.norm), f = re => h.findIndex(x => re.test(x));
+    const iD = f(/^DATE( OPERATION| COMPTABLE)?$/) >= 0 ? f(/^DATE( OPERATION| COMPTABLE)?$/) : f(/DATE/), iL = f(/LIBELLE|DESCRIPTION|INTITULE/), iM = f(/^MONTANT/), iDe = f(/DEBIT/), iCr = f(/CREDIT/);
+    const ops = [];
+    rows.slice(hi + 1).forEach(r => {
+      const date = C.dateFr(r[iD]); if (!date) return;
+      let montant = iM >= 0 ? C.num(r[iM]) : (C.num(r[iCr]) - Math.abs(C.num(r[iDe])));
+      if (!montant) return;
+      const lib = (r[iL] || '').replace(/\s+/g, ' ').trim();
+      ops.push({ id: C.uid(), date, libelle: lib, montant, compte, source: 'import', statut: 'termine', cle: compte + '|' + date + '|' + C.norm(lib) + '|' + montant.toFixed(2) });
+    });
+    return { ops, soldes: {}, banque: 'CSV' };
+  };
+  C.detecter = (txt, nomFichier, titulaire) => {
+    if (/<OFX>|OFXHEADER/i.test(txt)) return C.importOFX(txt, 'bp');
+    const h = C.norm(txt.split('\n')[0]);
+    if (h.includes('PRODUIT') && h.includes('DATE DE DEBUT')) return C.importRevolut(txt, titulaire);
+    return C.importCSVGenerique(txt, 'bp');
+  };
+
+  /* Intègre un import : doublons, attente → terminé, classement, soldes. Renvoie le résumé. */
+  C.integrer = (S, res) => {
+    const exist = new Map(S.ops.filter(o => o.cle).map(o => [o.cle, o]));
+    const ajout = [], maj = []; let doublons = 0;
+    res.ops.forEach(op => {
+      const e = exist.get(op.cle);
+      if (e) { if (e.statut !== op.statut) { e.statut = op.statut; maj.push(e); } else doublons++; return; }
+      if (!op.env) C.classer(S, op);
+      ajout.push(op); S.ops.push(op);
+    });
+    Object.entries(res.soldes || {}).forEach(([k, v]) => { if (v && (!S.soldes[k] || v.date >= S.soldes[k].date || S.soldes[k].source === 'Point 0')) S.soldes[k] = { montant: v.montant, date: v.date, source: res.banque + ' ' + C.fr(v.date) }; });
+    return { ajout, maj, doublons };
+  };
+
+  /* ---------- Comparaison saisies / relevé ---------- */
+  C.comparer = (S, compteId, from, to) => {
+    const reel = S.ops.filter(o => o.source === 'import' && o.compte === compteId && o.date >= from && o.date <= to && o.montant < 0 && !['interne', 'credit', 'fixe'].includes(o.env) && !o.supprime);
+    const saisies = S.ops.filter(o => o.source === 'manuel' && o.compte === compteId && o.date >= from && o.date <= to && !o.supprime && o.date <= C.today());
+    const libre = new Set(reel), conc = [], diff = [];
+    const pris = new Set(saisies.filter(s => s.rapproche).map(s => s.rapproche));
+    saisies.filter(s => s.rapproche).forEach(s => { const r = reel.find(x => x.id === s.rapproche); if (r) { libre.delete(r); conc.push([s, r]); } });
+    let rest = saisies.filter(s => !s.rapproche);
+    const passe = (test, cible) => { rest = rest.filter(s => { const r = [...libre].find(x => !pris.has(x.id) && Math.abs(C.diffDays(s.date, x.date)) <= 3 && test(s, x)); if (!r) return true; libre.delete(r); cible.push([s, r]); return false; }); };
+    passe((s, x) => Math.abs(s.montant - x.montant) < 0.02, conc);
+    passe((s, x) => Math.abs(s.montant - x.montant) <= Math.max(3, Math.abs(x.montant) * 0.15) && C.norm(s.libelle).length > 2 && C.norm(x.libelle).includes(C.norm(s.libelle).split(' ')[0]), diff);
+    passe((s, x) => Math.abs(s.montant - x.montant) <= 2 && Math.abs(s.montant - x.montant) <= Math.abs(x.montant) * 0.1, diff);
+    const jamais = [...libre];
+    const saisi = -C.somme(saisies), reelT = -C.somme(reel);
+    const parEnv = {}; jamais.forEach(o => { parEnv[o.env || 'aclasser'] = (parEnv[o.env || 'aclasser'] || 0) - o.montant; });
+    const top = Object.entries(parEnv).sort((a, b) => b[1] - a[1])[0];
+    return { compte: compteId, from, to, conc, diff, jamais, nonTrouvees: rest, saisi, reel: reelT, ecart: reelT - saisi, top: top ? { env: top[0], montant: top[1] } : null };
+  };
+  C.validerComparaison = (S, cmp) => {
+    [...cmp.conc, ...cmp.diff].forEach(([s, r]) => { s.rapproche = r.id; if (s.env && !r.envManuel) r.env = s.env; if (s.commentaire && !r.commentaire) r.commentaire = s.commentaire; });
+    S.comparaisons.push({ date: C.today(), compte: cmp.compte, from: cmp.from, to: cmp.to, saisi: cmp.saisi, reel: cmp.reel, ecart: cmp.ecart, jamais: cmp.jamais.length, top: cmp.top });
+  };
+
+  /* ---------- Liste d'envies ---------- */
+  C.envieStatut = (S, e) => {
+    const fin = new Date(new Date(e.ajoute).getTime() + 48 * 3600 * 1000);
+    if (Date.now() < fin.getTime() && !_today) return { reflexion: true, fin };
+    const w = C.semaine(S, e.env);
+    if (e.montant <= w.reste) return { reflexion: false, quand: "dès maintenant" };
+    if (e.montant <= w.budget) return { reflexion: false, quand: 'à partir du lundi ' + C.fr(C.addDays(C.weekStart(C.today()), 7)) };
+    const m = Math.ceil(e.montant / Math.max(1, C.budgetMois(S, e.env)));
+    const d = C.addMonths(C.today(), m);
+    return { reflexion: false, quand: 'en mettant de côté ' + m + ' mois (vers le 1er ' + C.MOIS[C.parse(d).getMonth()] + ')' };
+  };
+
+  /* ---------- Export Excel (.xlsx sans bibliothèque) ---------- */
+  const CRC = (() => { const t = []; for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
+  const crc32 = b => { let c = 0xFFFFFFFF; for (let i = 0; i < b.length; i++) c = CRC[(c ^ b[i]) & 0xFF] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; };
+  const utf8 = s => new TextEncoder().encode(s);
+  C.zip = files => {
+    const parts = [], central = []; let off = 0;
+    const u16 = v => [v & 255, (v >> 8) & 255], u32 = v => [v & 255, (v >> 8) & 255, (v >> 16) & 255, (v >>> 24) & 255];
+    files.forEach(([name, txt]) => {
+      const nb = utf8(name), data = utf8(txt), c = crc32(data);
+      const head = [...u32(0x04034b50), ...u16(20), ...u16(0x0800), ...u16(0), ...u16(0), ...u16(0x21), ...u32(c), ...u32(data.length), ...u32(data.length), ...u16(nb.length), ...u16(0)];
+      parts.push(new Uint8Array(head), nb, data);
+      central.push(new Uint8Array([...u32(0x02014b50), ...u16(20), ...u16(20), ...u16(0x0800), ...u16(0), ...u16(0), ...u16(0x21), ...u32(c), ...u32(data.length), ...u32(data.length), ...u16(nb.length), ...u16(0), ...u16(0), ...u16(0), ...u16(0), ...u32(0), ...u32(off)]), nb);
+      off += head.length + nb.length + data.length;
+    });
+    const cs = central.reduce((a, b) => a + b.length, 0);
+    const end = new Uint8Array([...u32(0x06054b50), ...u16(0), ...u16(0), ...u16(files.length), ...u16(files.length), ...u32(cs), ...u32(off), ...u16(0)]);
+    const all = [...parts, ...central, end], out = new Uint8Array(all.reduce((a, b) => a + b.length, 0)); let p = 0; all.forEach(b => { out.set(b, p); p += b.length; });
+    return out;
+  };
+  const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  const colL = i => { let s = ''; i++; while (i) { const m = (i - 1) % 26; s = String.fromCharCode(65 + m) + s; i = Math.floor((i - 1) / 26); } return s; };
+  const sheetXml = rows => '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><sheetData>' +
+    rows.map((r, ri) => '<row r="' + (ri + 1) + '">' + r.map((v, ci) => { const ref = colL(ci) + (ri + 1); if (typeof v === 'number') return '<c r="' + ref + '"' + (ri ? ' s="1"' : '') + '><v>' + v + '</v></c>'; return '<c r="' + ref + '" t="inlineStr"' + (ri ? '' : ' s="2"') + '><is><t xml:space="preserve">' + esc(v == null ? '' : v) + '</t></is></c>'; }).join('') + '</row>').join('') + '</sheetData></worksheet>';
+  C.xlsx = sheets => {
+    const ct = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>' + sheets.map((_, i) => '<Override PartName="/xl/worksheets/sheet' + (i + 1) + '.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>').join('') + '</Types>';
+    const rels = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>';
+    const wb = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>' + sheets.map((s, i) => '<sheet name="' + esc(s.name) + '" sheetId="' + (i + 1) + '" r:id="rId' + (i + 1) + '"/>').join('') + '</sheets></workbook>';
+    const wbr = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' + sheets.map((_, i) => '<Relationship Id="rId' + (i + 1) + '" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet' + (i + 1) + '.xml"/>').join('') + '<Relationship Id="rId' + (sheets.length + 1) + '" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>';
+    const sty = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><numFmts count="1"><numFmt numFmtId="164" formatCode="#,##0.00\\ &quot;€&quot;"/></numFmts><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="1"><border/></borders><cellStyleXfs count="1"><xf/></cellStyleXfs><cellXfs count="3"><xf/><xf numFmtId="164" applyNumberFormat="1"/><xf fontId="1" applyFont="1"/></cellXfs></styleSheet>';
+    return C.zip([['[Content_Types].xml', ct], ['_rels/.rels', rels], ['xl/workbook.xml', wb], ['xl/_rels/workbook.xml.rels', wbr], ['xl/styles.xml', sty], ...sheets.map((s, i) => ['xl/worksheets/sheet' + (i + 1) + '.xml', sheetXml(s.rows)])]);
+  };
+  C.exportClasseur = S => {
+    const nomC = id => (S.settings.comptes.find(c => c.id === id) || {}).nom || id;
+    const statutCmp = o => o.source === 'manuel' ? (o.rapproche ? 'Rapprochée du relevé' : (o.compte === 'esp' ? 'Espèces' : 'Non retrouvée / en attente')) : (S.ops.some(s => s.rapproche === o.id) ? 'Concordante' : 'Relevé seul');
+    const ops = [...S.ops].filter(o => !o.supprime).sort((a, b) => a.date < b.date ? 1 : -1);
+    const r1 = [['Date', 'Libellé', 'Montant', 'Compte', 'Enveloppe', 'Origine', 'Statut', 'Comparaison', 'Commentaire']].concat(ops.map(o => [o.date, o.libelle, o.montant, nomC(o.compte), C.envNom(S, o.env), o.source === 'manuel' ? 'Saisie' : 'Relevé', o.date > C.today() ? 'Prévue' : (o.statut === 'attente' ? 'En attente' : 'Passée'), statutCmp(o), o.commentaire || '']));
+    const r2 = [['Date', 'Compte', 'Du', 'Au', 'Saisi', 'Réel', 'Écart', 'Jamais saisies', 'Enveloppe concernée']].concat(S.comparaisons.map(c => [c.date, nomC(c.compte), c.from, c.to, c.saisi, c.reel, c.ecart, c.jamais, c.top ? C.envNom(S, c.top.env) : '']));
+    return C.xlsx([{ name: 'Opérations', rows: r1 }, { name: 'Comparaisons', rows: r2 }]);
+  };
+
+  if (typeof module !== 'undefined' && module.exports) module.exports = C; else root.SC = C;
+})(typeof window !== 'undefined' ? window : globalThis);
+</script>
+<script>/* Suivi Comptes — interface */
+(function () {
+  'use strict';
+  const C = window.SC, KEY = 'suiviComptes.v1';
+  let S, mem = null;
+  const load = () => { try { const t = localStorage.getItem(KEY); return C.migrate(t ? JSON.parse(t) : null); } catch (e) { return C.migrate(mem); } };
+  const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { mem = JSON.parse(JSON.stringify(S)); } };
+  S = load();
+
+  const U = { tab: 'accueil', cal: 'mois', calDate: C.today(), dep: 'passees', internes: false, open: null, pCompte: 'tous', pCat: 'global', pHz: '1m', bil: 'semaine', achat: { montant: '', env: 'plai', compte: 'rev' }, achatRes: null, form: null, sheet: null, confirm: null };
+  const $ = s => document.querySelector(s);
+  const h = s => String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  const eur = C.eur;
+  const ENVS = () => S.settings.enveloppes;
+  const COMPTES = () => S.settings.comptes;
+  const nomCompte = id => (COMPTES().find(c => c.id === id) || {}).nom || id;
+  const court = id => ({ bp: 'BP', rev: 'Revolut', esp: 'Espèces', livA: 'Livret A', res: 'Réserve' })[id] || id;
+  const ICON = {
+    accueil: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 11l8-6 8 6v8a1 1 0 0 1-1 1h-4v-6H9v6H5a1 1 0 0 1-1-1z"/></svg>',
+    depenses: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6"/></svg>',
+    prevision: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 18l5-6 4 3 7-9M15 6h5v5"/></svg>',
+    bilan: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M5 20V10M12 20V4M19 20v-7"/></svg>',
+    reglages: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"/></svg>'
+  };
+  const toast = msg => { const t = document.createElement('div'); t.className = 'toast'; t.textContent = msg; document.body.appendChild(t); setTimeout(() => t.remove(), 2600); };
+  const theme = () => { const t = S.settings.theme; if (t === 'auto') document.documentElement.removeAttribute('data-theme'); else document.documentElement.setAttribute('data-theme', t); };
+
+  /* ---------- Graphiques SVG ---------- */
+  const W = 340, H = 160, PL = 40, PB = 18, PT = 8;
+  const axes = (min, max) => { const r = max - min || 1, step = Math.pow(10, Math.floor(Math.log10(r))) * (r / Math.pow(10, Math.floor(Math.log10(r))) > 5 ? 2 : r / Math.pow(10, Math.floor(Math.log10(r))) > 2 ? 1 : 0.5); const t = []; for (let v = Math.ceil(min / step) * step; v <= max + 1e-9; v += step) t.push(Math.round(v)); return t; };
+  const yS = (v, min, max) => PT + (H - PT - PB) * (1 - (v - min) / ((max - min) || 1));
+  function barChart(labels, series, opts) {
+    const n = labels.length, sums = labels.map((_, i) => series.reduce((a, s) => a + Math.max(0, s.data[i]), 0));
+    const max = Math.max(1, ...sums, opts && opts.ligne || 0) * 1.08, min = 0, bw = (W - PL - 6) / n;
+    let g = axes(min, max).map(v => `<line x1="${PL}" x2="${W}" y1="${yS(v, min, max)}" y2="${yS(v, min, max)}" stroke="var(--bd)"/><text x="${PL - 4}" y="${yS(v, min, max) + 3}" text-anchor="end">${v}</text>`).join('');
+    labels.forEach((l, i) => { let acc = 0; series.forEach(s => { const v = Math.max(0, s.data[i]); if (!v) return; const y1 = yS(acc + v, min, max), y0 = yS(acc, min, max); g += `<rect x="${PL + i * bw + bw * .15}" y="${y1}" width="${bw * .7}" height="${Math.max(0, y0 - y1)}" fill="${s.color}" rx="2"><title>${h(s.name)} : ${eur(v)}</title></rect>`; acc += v; }); if (n <= 14 || i % Math.ceil(n / 7) === 0) g += `<text x="${PL + i * bw + bw / 2}" y="${H - 4}" text-anchor="middle">${h(l)}</text>`; });
+    if (opts && opts.ligne) g += `<line x1="${PL}" x2="${W}" y1="${yS(opts.ligne, min, max)}" y2="${yS(opts.ligne, min, max)}" stroke="var(--bad)" stroke-dasharray="4 3"/>`;
+    return `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img">${g}</svg>` + legend(series);
+  }
+  function lineChart(labels, series, opts) {
+    const all = series.flatMap(s => s.data).concat([0]), max = Math.max(...all), min = Math.min(...all), pad = (max - min) * .1 || 10, mx = max + pad, mn = min - (min < 0 ? pad : 0);
+    const n = labels.length, x = i => PL + (W - PL - 6) * (n === 1 ? .5 : i / (n - 1));
+    let g = axes(mn, mx).map(v => `<line x1="${PL}" x2="${W}" y1="${yS(v, mn, mx)}" y2="${yS(v, mn, mx)}" stroke="var(--bd)"/><text x="${PL - 4}" y="${yS(v, mn, mx) + 3}" text-anchor="end">${v}</text>`).join('');
+    if (mn < 0) g += `<rect x="${PL}" y="${yS(0, mn, mx)}" width="${W - PL}" height="${H - PB - yS(0, mn, mx)}" fill="var(--badbg)"/>`;
+    series.forEach(s => { g += `<polyline fill="none" stroke="${s.color}" stroke-width="2" ${s.dash ? 'stroke-dasharray="5 4"' : ''} points="${s.data.map((v, i) => x(i) + ',' + yS(v, mn, mx)).join(' ')}"/>`; if (n === 1) g += `<circle cx="${x(0)}" cy="${yS(s.data[0], mn, mx)}" r="4" fill="${s.color}"/>`; });
+    if (opts && opts.bas) g += `<circle cx="${x(opts.bas.i)}" cy="${yS(opts.bas.v, mn, mx)}" r="4" fill="var(--bad)"/>`;
+    const step = Math.ceil(n / 6); labels.forEach((l, i) => { if (i % step === 0 || i === n - 1) g += `<text x="${x(i)}" y="${H - 4}" text-anchor="middle">${h(l)}</text>`; });
+    return `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img">${g}</svg>` + (series.length > 1 ? legend(series) : '');
+  }
+  const legend = series => `<div class="legend">${series.map(s => `<span><i style="background:${s.color}"></i>${h(s.name)}</span>`).join('')}</div>`;
+  const COL = { fixe: 'var(--c1)', nour: 'var(--c4)', plai: 'var(--c2)', tran: 'var(--c3)', epar: 'var(--ok)', impr: 'var(--c5)' };
+
+  /* ---------- Vues ---------- */
+  function vAccueil() {
+    const st = C.semaineTotal(S), bp = C.soldeTheorique(S, 'bp'), rev = C.soldeTheorique(S, 'rev');
+    const sv = S.derniereSauvegarde ? C.diffDays(S.derniereSauvegarde.slice(0, 10), C.today()) : null;
+    const vierge = !S.settings.salaireBase ? `<div class="verdict b-info"><b>Premier lancement</b><br>Charge ton fichier de configuration privé (suivi-comptes-config-initiale.json) : il contient ton Point 0. <button class="btn-p" style="margin-top:8px;width:100%" data-a="restore">Charger ma configuration</button></div>` : '';
+    return vierge + `
+    <div class="card"><div class="small muted">État actuel · ce que tu devrais avoir</div>
+      <div class="grid2" style="margin-top:6px">
+        <div><div class="tiny">Banque Populaire</div><div class="big ${bp < 0 ? 'v-rouge' : ''}">${eur(bp)}</div></div>
+        <div><div class="tiny">Revolut</div><div class="big ${rev < 0 ? 'v-rouge' : ''}">${eur(rev)}</div></div>
+      </div>
+      <div class="tiny" style="margin-top:6px">Réserve (intouchable) ${eur(S.soldes.res ? S.soldes.res.montant : 0)} · Livret A ${eur(S.soldes.livA ? S.soldes.livA.montant : 0)} · base : ${h(S.soldes.rev.source)} ${C.fr(S.soldes.rev.date)}</div>
+      <div class="row" style="margin-top:10px;border-top:.5px solid var(--bd);padding-top:8px"><span class="small">Reste aujourd'hui</span><b class="${st.resteJour < 0 ? 'v-rouge' : 'v-vert'}">${eur(st.resteJour)}</b></div>
+      <div class="tiny">dont ${C.ENV_JOUR.map(id => { const w = C.semaine(S, id), r = w.droitJour - C.depense(S, id, C.today(), C.today()); return h(C.envNom(S, id)) + ' <b class="' + (r <= 0 ? 'v-rouge' : '') + '">' + eur(Math.max(0, r)) + '</b>'; }).join(' · ')}</div>
+      <div class="row"><span class="small">Reste cette semaine (3 enveloppes)</span><b class="${st.reste < 0 ? 'v-rouge' : ''}">${eur(st.reste)}</b></div>
+      ${sv === null || sv > 7 ? `<div class="verdict b-orange small">${sv === null ? 'Aucune sauvegarde encore faite.' : 'Dernière sauvegarde il y a ' + sv + ' jours.'} <a href="#" data-a="tab" data-v="reglages" style="color:inherit">Sauvegarder</a></div>` : ''}
+    </div>
+    <details class="card" ${S.ops.length ? '' : 'open'}><summary>Comment ça marche</summary>
+      <ol class="small muted" style="padding-left:18px;margin:8px 0 0">
+        <li>Chaque lundi, exporte tes relevés Revolut (CSV) et Banque Pop (CSV ou OFX).</li>
+        <li>Importe-les dans Dépenses, classe les opérations « À classer » et valide la comparaison.</li>
+        <li>Avant un achat, ouvre « Je peux acheter ? ».</li>
+        <li>Pense à sauvegarder sur ton Drive depuis les Réglages.</li>
+      </ol></details>
+    <div class="grid2">
+      <button class="btn-l" data-a="import">${'⬆'} Importer un relevé</button>
+      <button class="btn-l" data-a="ajout">＋ Ajouter une dépense</button>
+      <button class="btn-l" data-a="tab" data-v="prevision" data-x="achat">🛒 Je peux acheter ?</button>
+      <button class="btn-l" data-a="tab" data-v="bilan">▮ Voir le bilan</button>
+    </div>
+    <div class="card">${vCal()}</div>`;
+  }
+  function vCal() {
+    const d = U.calDate, t = C.today();
+    let body = '', titre = '';
+    const nav = (lbl) => `<div class="row" style="margin-top:4px"><button data-a="calnav" data-v="-1" aria-label="Précédent">‹</button><b>${lbl}</b><button data-a="calnav" data-v="1" aria-label="Suivant">›</button></div>`;
+    const cell = x => `<div data-a="calday" data-v="${x}" class="${x === t ? 't' : ''} ${x === d && U.cal !== 'mois' ? 'sel' : ''}">${Number(x.slice(8))}<div class="dot d-${C.etatJour(S, x)}"></div></div>`;
+    const hd = ['L', 'M', 'M', 'J', 'V', 'S', 'D'].map(x => `<div class="h">${x}</div>`).join('');
+    if (U.cal === 'mois') {
+      const ms = C.monthStart(d), off = (C.parse(ms).getDay() + 6) % 7; titre = C.MOIS[C.parse(d).getMonth()] + ' ' + d.slice(0, 4);
+      body = `<div class="cal">${hd}${'<div></div>'.repeat(off)}${Array.from({ length: C.dim(d) }, (_, i) => cell(ms.slice(0, 8) + String(i + 1).padStart(2, '0'))).join('')}</div>`;
+      const j = ['nour', 'plai', 'tran'].map(id => [id, C.jauge(S, id, ms, C.monthEnd(ms))]);
+      body += `<div class="small" style="margin-top:8px">${j.map(([id, x]) => `<div class="row"><span>${C.envNom(S, id)}</span><span class="v-${x.etat}">${eur(x.dep)} / ${eur(x.budget)}</span></div>`).join('')}</div>`;
+    } else if (U.cal === 'semaine') {
+      const ws = C.weekStart(d); titre = 'Semaine du ' + C.fr(ws) + ' au ' + C.fr(C.addDays(ws, 6));
+      body = `<div class="cal">${hd}${Array.from({ length: 7 }, (_, i) => cell(C.addDays(ws, i))).join('')}</div>`;
+      body += `<div class="small" style="margin-top:8px">${['nour', 'plai', 'tran'].map(id => { const x = C.jauge(S, id, ws, C.addDays(ws, 6)); return `<div class="row"><span>${C.envNom(S, id)}</span><span class="v-${x.etat}">${eur(x.dep)} / ${eur(x.budget)}</span></div>`; }).join('')}</div>`;
+    } else {
+      titre = C.JOURS[C.parse(d).getDay()] + ' ' + C.fr(d);
+      const ops = S.ops.filter(o => o.date === d && !o.supprime && C.compte(o));
+      const droit = C.ENV_JOUR.reduce((a, id) => a + C.budgetJour(S, id, d), 0), dep = C.ENV_JOUR.reduce((a, id) => a + C.depense(S, id, d, d), 0);
+      body = `<div class="row small" style="margin-top:6px"><span>Droit du jour (moyen)</span><b>${eur(droit)}</b></div><div class="row small"><span>Dépensé (3 enveloppes)</span><b class="${dep > droit ? 'v-rouge' : ''}">${eur(dep)}</b></div>` + (ops.length ? ops.map(opRow).join('') : '<p class="small muted">Aucune opération ce jour.</p>');
+    }
+    return `<div class="seg">${[['mois', 'Mois'], ['semaine', 'Semaine'], ['jour', 'Jour']].map(([k, l]) => `<button data-a="cal" data-v="${k}" class="${U.cal === k ? 'on' : ''}">${l}</button>`).join('')}</div>${nav(titre)}<div style="margin-top:6px">${body}</div>
+      <div class="legend"><span><i style="background:var(--ok)"></i>dans le budget</span><span><i style="background:var(--warn)"></i>limite</span><span><i style="background:var(--bad)"></i>dépassé</span><span><i style="background:var(--acc)"></i>prévu</span></div>`;
+  }
+  function opRow(o) {
+    const env = o.env, ac = env == null, int = ['interne', 'credit'].includes(env), open = U.open === o.id;
+    let x = `<div class="op ${int ? 'interne' : ''}"><div class="row" data-a="open" data-v="${o.id}"><div style="min-width:0"><div style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${h(o.libelle)} ${o.commentaire ? '💬' : ''}</div>
+      <div class="tiny" style="margin-top:2px">${C.fr(o.date)} <span class="tag ${ac ? 'warn' : ''}">${h(C.envNom(S, env))}</span><span class="tag">${court(o.compte)}${o.source === 'manuel' ? ' · saisie' : ''}${o.statut === 'attente' ? ' · en attente' : ''}${o.rapproche ? ' · rapprochée' : ''}</span></div></div>
+      <span class="m ${o.montant > 0 ? 'pos' : 'neg'}">${eur(o.montant, true)}</span></div>`;
+    if (o.commentaire && !open) x += `<div class="tiny" style="border-left:2px solid var(--bd2);padding-left:7px;margin-top:4px">${h(o.commentaire.slice(0, 90))}${o.commentaire.length > 90 ? '…' : ''}</div>`;
+    if (open) {
+      x += `<div style="margin-top:8px"><div class="chips">${[...ENVS().map(e => [e.id, e.nom]), ['fixe', 'Charge fixe'], ['interne', 'Transfert interne'], ['revenu', 'Revenu']].map(([k, l]) => `<button class="chip ${env === k ? 'on' : ''}" data-a="setenv" data-v="${o.id}" data-x="${k}">${l}</button>`).join('')}</div>
+        ${o.source === 'import' && ac === false ? '' : ''}
+        <label class="f">Commentaire</label><textarea rows="2" data-c="comment" data-v="${o.id}" placeholder="Pourquoi cette dépense ?">${h(o.commentaire || '')}</textarea>
+        <div class="row" style="margin-top:8px"><label class="small"><input type="checkbox" data-c="regle" data-v="${o.id}" style="width:auto" checked> Retenir pour « ${h(C.norm(o.libelle).split(' ').slice(0, 2).join(' '))} »</label>
+        <button data-a="del" data-v="${o.id}" style="color:var(--bad)">${U.confirm === 'del' + o.id ? 'Confirmer' : 'Supprimer'}</button></div></div>`;
+    }
+    return x + '</div>';
+  }
+  function vDepenses() {
+    const t = C.today();
+    let list = S.ops.filter(o => !o.supprime);
+    if (U.dep === 'passees') list = list.filter(o => o.date <= t && (U.internes || !['interne', 'credit'].includes(o.env)) && !o.rapproche);
+    if (U.dep === 'prevues') list = list.filter(o => o.date > t);
+    list.sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0) * (U.dep === 'prevues' ? -1 : 1));
+    const aClasser = S.ops.filter(o => !o.supprime && o.env == null).length;
+    let body = '';
+    if (U.dep === 'envies') body = vEnvies();
+    else body = `<div class="card">${list.length ? list.slice(0, 200).map(opRow).join('') : `<p class="small muted">${U.dep === 'prevues' ? 'Aucune dépense prévue. Ajoute une dépense avec une date future.' : 'Aucune opération. Importe un relevé ou ajoute une dépense.'}</p>`}</div>
+      ${U.dep === 'passees' ? `<label class="small muted"><input type="checkbox" data-c="internes" style="width:auto" ${U.internes ? 'checked' : ''}> Afficher les transferts internes et le crédit</label>` : ''}`;
+    return `<div class="grid2" style="margin-top:12px"><button class="btn-p" data-a="ajout">＋ Ajouter</button><button data-a="import">⬆ Importer un relevé</button></div>
+      ${aClasser ? `<div class="verdict b-orange small" data-a="dep" data-v="passees">${aClasser} opération(s) à classer : touche-les pour choisir l'enveloppe.</div>` : ''}
+      <div class="seg">${[['passees', 'Passées'], ['prevues', 'Prévues'], ['envies', 'Envies (' + S.envies.length + ')']].map(([k, l]) => `<button data-a="dep" data-v="${k}" class="${U.dep === k ? 'on' : ''}">${l}</button>`).join('')}</div>${body}
+      <div class="row" style="margin-top:8px"><span class="tiny">Historique complet : ${S.ops.filter(o => o.source === 'manuel' && !o.supprime).length} saisies</span><button data-a="xlsx">Export Excel</button></div>`;
+  }
+  function vEnvies() {
+    if (!S.envies.length) return `<div class="card small muted">Ta liste d'envies est vide. Depuis « Je peux acheter ? », mets un achat tentant en attente 48 h au lieu de l'acheter.${S.enviesAbandonnees ? `<br><b class="v-vert">${eur(S.enviesAbandonnees)} économisés</b> grâce aux envies abandonnées.` : ''}</div>`;
+    return `<div class="card">${S.envies.map(e => { const s = C.envieStatut(S, e); return `<div class="op"><div class="row"><div><div>${h(e.libelle)}</div><div class="tiny">${h(C.envNom(S, e.env))} · ajouté le ${C.fr(e.ajoute.slice(0, 10))}</div></div><b>${eur(e.montant)}</b></div>
+      <div class="small ${s.reflexion ? 'muted' : ''}" style="margin-top:4px">${s.reflexion ? '⏳ Réflexion jusqu\'au ' + C.fr(C.iso(s.fin)) + ' à ' + String(s.fin.getHours()).padStart(2, '0') + 'h' : 'Toujours envie ? Ça rentre dans ton budget ' + s.quand + '.'}</div>
+      ${s.reflexion ? '' : `<div class="grid2" style="margin-top:6px"><button data-a="envie-ok" data-v="${e.id}">Je l'achète</button><button data-a="envie-ko" data-v="${e.id}">J'abandonne</button></div>`}</div>`; }).join('')}
+      ${S.enviesAbandonnees ? `<p class="small v-vert">${eur(S.enviesAbandonnees)} économisés grâce aux envies abandonnées.</p>` : ''}</div>`;
+  }
+  function horizon() {
+    const t = C.today(), z = U.pHz;
+    if (z === 'j') return { from: t, to: t, buckets: [[t, t, 'Auj.']] };
+    if (z === 's') return { from: t, to: C.addDays(t, 6), buckets: Array.from({ length: 7 }, (_, i) => { const d = C.addDays(t, i); return [d, d, C.JOURS[C.parse(d).getDay()].slice(0, 3)]; }) };
+    if (z === '1m') { const to = C.addDays(C.addMonths(t, 1), Number(t.slice(8)) - 2); const b = []; for (let d = t; d <= to; d = C.addDays(d, 7)) { const e = C.addDays(d, 6) > to ? to : C.addDays(d, 6); b.push([d, e, C.fr(d)]); } return { from: t, to, buckets: b }; }
+    const n = Number(z.replace('m', '')), b = [];
+    for (let i = 0; i < n; i++) { const ms = C.addMonths(t, i), s = i ? ms : t; b.push([s, C.monthEnd(ms), C.MOIS_C[C.parse(ms).getMonth()]]); }
+    return { from: t, to: b[b.length - 1][1], buckets: b };
+  }
+  function vPrevision() {
+    const hz = horizon(), cpt = U.pCompte, cat = U.pCat;
+    let chart = '', resume = '';
+    const fixesDans = (a, b) => { let s = 0; for (let d = a; d <= b; d = C.addDays(d, 1)) S.settings.fixes.forEach(f => { if ((cpt === 'tous' || f.compte === cpt) && Number(d.slice(8)) === Math.min(f.jour, C.dim(d)) && !C.fixeVu(S, f, d.slice(0, 7)) && d >= C.today()) s += f.montant; }); return s; };
+    const jours = (a, b) => C.diffDays(a, b) + 1;
+    if (cat === 'global') {
+      const proj = C.projection(S, 'bp', hz.to === C.today() ? C.addDays(hz.to, 1) : hz.to);
+      const key = cpt === 'tous' ? 'tous' : cpt;
+      const now = { d: C.today(), bp: C.soldeTheorique(S, 'bp'), rev: C.soldeTheorique(S, 'rev') }; now.tous = now.bp + now.rev;
+      const pts = [now, ...proj].filter(p => p.d <= (hz.to === C.today() ? C.addDays(hz.to, 1) : hz.to));
+      let bas = { i: 0, v: pts[0][key] }; pts.forEach((p, i) => { if (p[key] < bas.v) bas = { i, v: p[key] }; });
+      chart = lineChart(pts.map(p => C.fr(p.d)), [{ name: 'Solde ' + (cpt === 'tous' ? 'BP + Revolut' : court(cpt)), data: pts.map(p => Math.round(p[key])), color: 'var(--acc)' }], { bas });
+      const pb = C.pointBas(S);
+      resume = `Point le plus bas sur la période : <b class="${bas.v < 0 ? 'v-rouge' : bas.v < S.settings.seuilJuste ? 'v-orange' : 'v-vert'}">${eur(bas.v)}</b> le ${C.fr(pts[bas.i].d)}.<br>BP avant le prochain salaire (${C.fr(C.prochainSalaire(S))}) : <b class="v-${pb.v < 0 ? 'rouge' : pb.v < S.settings.seuilJuste ? 'orange' : 'vert'}">${eur(pb.v)}</b> au plus bas.<br><span class="tiny">Prime non comptée. Salaire compté à ${eur(S.settings.salaireBase)}. Revolut : dépenses supposées au rythme du budget.</span>`;
+    } else if (cat === 'fixe') {
+      const d = hz.buckets.map(b => Math.round(fixesDans(b[0], b[1]) * 100) / 100);
+      chart = barChart(hz.buckets.map(b => b[2]), [{ name: 'Charges fixes', data: d, color: COL.fixe }]);
+      resume = `${eur(d.reduce((a, b) => a + b, 0))} de prélèvements fixes à venir sur la période (${cpt === 'tous' ? 'tous comptes' : court(cpt)}).<br>Total mensuel : ${eur(C.totalFixes(S, cpt === 'tous' ? null : cpt))}, soit ${Math.round(C.totalFixes(S) / S.settings.salaireBase * 100)} % du salaire de base.`;
+    } else if (cat === 'epar' || cat === 'impr') {
+      const m = C.budgetMois(S, cat); let cum = cat === 'epar' ? (S.soldes.livA ? S.soldes.livA.montant : 0) : 0;
+      const d = hz.buckets.map(b => { for (let x = b[0]; x <= b[1]; x = C.addDays(x, 1)) if (x.slice(8) === '01' && x > C.today()) cum += m; return Math.round(cum); });
+      chart = lineChart(hz.buckets.map(b => b[2]), [{ name: cat === 'epar' ? 'Épargne cumulée' : 'Cagnotte imprévus', data: d, color: 'var(--ok)' }]);
+      resume = `${eur(m)} versés chaque 1er du mois sur le Livret A → ${eur(d[d.length - 1])} en fin de période${cat === 'impr' ? ' (hors utilisations)' : ' (avec le solde actuel du Livret A)'}.`;
+    } else {
+      const bud = hz.buckets.map(b => Math.round(C.budgetJour(S, cat, b[0]) * jours(b[0], b[1])));
+      const eng = hz.buckets.map(b => -C.somme(S.ops.filter(o => !o.supprime && C.compte(o) && o.env === cat && o.montant < 0 && o.date >= b[0] && o.date <= b[1] && (cpt === 'tous' || o.compte === cpt))));
+      chart = barChart(hz.buckets.map(b => b[2]), [{ name: 'Engagé (dépensé + prévu)', data: eng.map(Math.round), color: 'var(--warn)' }, { name: 'Disponible', data: bud.map((v, i) => Math.max(0, v - eng[i])), color: 'var(--neu)' }]);
+      resume = `Budget ${C.envNom(S, cat)} : ${eur(C.budgetMois(S, cat))}/mois. Engagé sur la période : ${eur(eng.reduce((a, b) => a + b, 0))} sur ${eur(bud.reduce((a, b) => a + b, 0))}.`;
+    }
+    const ev = C.projection(S, 'bp', C.addDays(C.today(), 21)).flatMap(p => p.ev.map(e => [p.d, ...e])).filter(e => cpt === 'tous' || e[3] === cpt).slice(0, 8);
+    return `<div class="seg">${[['tous', 'Tous'], ['bp', 'Banque Pop'], ['rev', 'Revolut']].map(([k, l]) => `<button data-a="pcompte" data-v="${k}" class="${cpt === k ? 'on' : ''}">${l}</button>`).join('')}</div>
+      <div class="chips">${[['global', 'Vue globale'], ['fixe', 'Charges fixes'], ['epar', 'Épargne'], ['nour', 'Nourriture'], ['plai', 'Plaisirs'], ['tran', 'Transport'], ['impr', 'Imprévus']].map(([k, l]) => `<button class="chip ${cat === k ? 'on' : ''}" data-a="pcat" data-v="${k}">${l}</button>`).join('')}</div>
+      <div class="seg">${[['j', 'Jour'], ['s', 'Semaine'], ['1m', '1 mois'], ['3m', '3 mois'], ['6m', '6 mois'], ['12m', '12 mois']].map(([k, l]) => `<button data-a="phz" data-v="${k}" class="${U.pHz === k ? 'on' : ''}">${l}</button>`).join('')}</div>
+      <div class="card">${chart}<p class="small muted" style="margin:8px 0 0">${resume}</p></div>
+      <div class="card" id="achat">${vAchat()}</div>
+      <h3>Prochains mouvements</h3><div class="card">${ev.length ? ev.map(e => `<div class="row small op"><span>${C.fr(e[0])} · ${h(e[1])}</span><span class="${e[2] > 0 ? 'pos' : ''}">${eur(e[2], true)}</span></div>`).join('') : '<p class="small muted">Rien dans les 3 prochaines semaines.</p>'}</div>`;
+  }
+  function vAchat() {
+    const a = U.achat, r = U.achatRes;
+    let res = '';
+    if (r) {
+      const e = r.env;
+      res += `<div class="verdict ${e.ok ? 'b-vert' : 'b-orange'}"><b>${C.envNom(S, a.env)} :</b> ${e.ok ? `ça rentre, il restera ${eur(e.reste - a.montant)} ${['impr', 'epar'].includes(a.env) ? 'ce mois-ci' : 'cette semaine'}.` : `dépasse de ${eur(e.depassement)} ce qu'il reste (${eur(Math.max(0, e.reste))}).`}</div>`;
+      if (r.fin) res += `<div class="verdict b-${r.fin.etat}"><b>Fin de mois :</b> ${a.compte === 'bp' ? 'payé par la BP' : e.depassement ? 'surplus pris sur la BP' : 'aucun effet sur la BP'} → au plus bas ${eur(r.fin.min)} le ${C.fr(r.fin.date)}${r.fin.etat === 'rouge' ? ', dans le rouge avant le salaire' : r.fin.etat === 'orange' ? ', très juste' : ''}.</div>`;
+      else res += `<div class="verdict b-info">Espèces : compté dans l'enveloppe, aucun effet sur tes comptes.</div>`;
+      res += `<div class="grid2" style="margin-top:8px"><button data-a="achat-envie">⏳ Liste d'envies (48 h)</button><button data-a="achat-ok">Je l'achète</button></div>`;
+    }
+    return `<b>🛒 Je peux acheter ?</b>
+      <div class="row" style="margin-top:8px"><input type="number" inputmode="decimal" min="0" step="0.01" placeholder="Montant" data-c="achat-m" value="${h(a.montant)}"><button class="btn-p" data-a="achat-test">Tester</button></div>
+      <input type="text" placeholder="Quoi ? (facultatif)" data-c="achat-l" value="${h(a.libelle || '')}" style="margin-top:6px">
+      <label class="f">Type de dépense</label><div class="chips">${['nour', 'plai', 'tran', 'impr'].map(k => `<button class="chip ${a.env === k ? 'on' : ''}" data-a="achat-env" data-v="${k}">${C.envNom(S, k)}</button>`).join('')}</div>
+      <label class="f">Payé avec</label><div class="chips">${[['rev', 'Revolut'], ['bp', 'Banque Pop'], ['esp', 'Espèces']].map(([k, l]) => `<button class="chip ${a.compte === k ? 'on' : ''}" data-a="achat-cpt" data-v="${k}">${l}</button>`).join('')}</div>
+      <p class="tiny" id="achat-err" style="color:var(--bad)"></p>${res}`;
+  }
+  function vBilan() {
+    const t = C.today(), sem = U.bil === 'semaine', from = sem ? C.weekStart(t) : C.monthStart(t), to = sem ? C.addDays(from, 6) : C.monthEnd(t);
+    const j = C.ENV_JOUR.map(id => [id, C.jauge(S, id, from, to)]);
+    const tops = {}; S.ops.filter(o => C.compte(o) && !o.supprime && o.montant < 0 && C.ENV_JOUR.includes(o.env) && o.date >= from && o.date <= to).forEach(o => { const k = C.norm(o.libelle).split(' ').slice(0, 2).join(' '); tops[k] = (tops[k] || 0) - o.montant; });
+    const top = Object.entries(tops).sort((a, b) => b[1] - a[1]).slice(0, 6), maxT = top.length ? top[0][1] : 1;
+    const cmp = S.comparaisons.slice(-8).reverse();
+    return `<div class="seg">${[['semaine', 'Cette semaine'], ['mois', 'Ce mois']].map(([k, l]) => `<button data-a="bil" data-v="${k}" class="${U.bil === k ? 'on' : ''}">${l}</button>`).join('')}</div>
+      <div class="card">${j.map(([id, x]) => `<div style="margin:6px 0 12px"><div class="row small"><span>${C.envNom(S, id)}</span><span class="v-${x.etat}">${eur(x.dep)} / ${eur(x.budget)} · ${Math.round(x.pct * 100)} %</span></div><div class="bar"><i class="b-${x.etat}" style="width:${Math.min(100, x.pct * 100)}%;background:var(--${x.etat === 'vert' ? 'ok' : x.etat === 'orange' ? 'warn' : 'bad'})"></i><b style="left:${x.ecoule * 100}%"></b></div></div>`).join('')}
+      <div class="tiny">Le trait = part de la période déjà écoulée. Barre au-delà du trait = tu dépenses plus vite que prévu.</div></div>
+      <h3>Où est parti l'argent</h3><div class="card">${top.length ? top.map(([k, v]) => `<div class="small" style="margin:4px 0"><div class="row"><span>${h(k)}</span><b>${eur(v)}</b></div><div class="bar" style="height:5px"><i style="height:5px;width:${v / maxT * 100}%;background:var(--acc)"></i></div></div>`).join('') : '<p class="small muted">Pas encore de dépenses sur la période.</p>'}</div>
+      <h3>Écarts saisies / relevés</h3><div class="card">${cmp.length ? cmp.map(c => `<div class="row small op"><span>${C.fr(c.from)}→${C.fr(c.to)} · ${court(c.compte)}<br><span class="tiny">${c.jamais} opération(s) jamais saisie(s)${c.top ? ', surtout ' + h(C.envNom(S, c.top.env)) : ''}</span></span><b class="${c.ecart > 1 ? 'v-rouge' : 'v-vert'}">${eur(c.ecart, true)}</b></div>`).join('') : '<p class="small muted">Les écarts apparaîtront après ta première comparaison (import d\'un relevé).</p>'}</div>
+      ${S.enviesAbandonnees ? `<div class="card small">Envies abandonnées : <b class="v-vert">${eur(S.enviesAbandonnees)} économisés</b></div>` : ''}
+      <button class="gold" style="width:100%;margin-top:10px;opacity:.75" data-a="claude">👑 Analyse Claude · payant · disponible en V1.1</button>`;
+  }
+  function vReglages() {
+    const st = S.settings, tot = ENVS().reduce((a, e) => a + Number(e.pct), 0), sv = S.derniereSauvegarde;
+    const svj = sv ? C.diffDays(sv.slice(0, 10), C.today()) : null;
+    return `<h2>Sauvegarde</h2><div class="card">
+      <button class="btn-p" style="width:100%" data-a="backup">☁︎ Sauvegarder (Fichiers / Drive)</button>
+      <div class="grid2" style="margin-top:8px"><button data-a="restore">Restaurer</button><button data-a="xlsx">Export Excel</button></div>
+      <p class="small ${svj === null || svj > 7 ? 'v-orange' : 'muted'}" style="margin:8px 0 0">${sv ? 'Dernière sauvegarde : ' + C.fr(sv.slice(0, 10)) + ' (il y a ' + svj + ' j)' : 'Aucune sauvegarde pour l\'instant.'}</p>
+      <p class="tiny">Dans le menu de partage, choisis « Enregistrer dans Fichiers » puis Google Drive.</p></div>
+      <h2>Apparence</h2><div class="card row"><span>Thème</span><div class="seg" style="margin:0;width:200px">${[['auto', 'Auto'], ['light', 'Clair'], ['dark', 'Sombre']].map(([k, l]) => `<button data-a="theme" data-v="${k}" class="${st.theme === k ? 'on' : ''}">${l}</button>`).join('')}</div></div>
+      <h2>Budget</h2><div class="card">
+      <div class="grid2"><div><label class="f">Salaire de base (€)</label><input type="number" data-s="salaireBase" value="${st.salaireBase}"></div><div><label class="f">Jour du salaire</label><input type="number" min="1" max="31" data-s="jourSalaire" value="${st.jourSalaire}"></div></div>
+      <p class="small muted">Charges fixes ${eur(C.totalFixes(S))} → reste à vivre <b>${eur(C.resteAVivre(S))}</b>/mois.</p>
+      ${ENVS().map((e, i) => `<div class="row small" style="margin:6px 0"><span style="flex:1">${h(e.nom)}</span><input type="number" style="width:70px" data-env="${i}" value="${e.pct}"><span style="width:20px">%</span><span style="width:70px;text-align:right">${eur(C.budgetMois(S, e.id))}</span></div>`).join('')}
+      <p class="small ${tot === 100 ? 'v-vert' : 'v-rouge'}">Total : ${tot} %${tot === 100 ? '' : ' (doit faire 100 %)'}</p>
+      <div class="grid2"><div><label class="f">Seuil « très juste » (€)</label><input type="number" data-s="seuilJuste" value="${st.seuilJuste}"></div><div><label class="f">Virement Revolut hebdo (€)</label><input type="number" data-s="virementMontant" value="${st.virementMontant}"></div></div>
+      <p class="tiny">Le lundi. Selon ta répartition, ${eur(Math.round(C.virementConseille(S)))} par semaine suffiraient pour les 3 enveloppes.</p></div>
+      <h2>Soldes de départ</h2><div class="card small">${['bp', 'rev', 'livA', 'res'].map(k => `<div class="row" style="margin:6px 0"><span style="flex:1">${h(nomCompte(k))}<br><span class="tiny">${S.soldes[k] ? h(S.soldes[k].source || '') + ' · ' + C.fr(S.soldes[k].date) : ''}</span></span><input type="number" step="0.01" style="width:110px" data-solde="${k}" value="${S.soldes[k] ? S.soldes[k].montant : 0}"></div>`).join('')}<p class="tiny">Mis à jour automatiquement à chaque import. Corrige ici si besoin (la date devient aujourd'hui).</p></div>
+      <h2>Charges fixes</h2><div class="card small">${st.fixes.map((f, i) => `<div class="op"><div class="row"><input data-fx="${i}" data-k="libelle" value="${h(f.libelle)}"><button data-a="fx-del" data-v="${i}" aria-label="Supprimer">✕</button></div>
+        <div class="row" style="margin-top:4px"><input type="number" step="0.01" data-fx="${i}" data-k="montant" value="${f.montant}" style="width:90px"><span>€ le</span><input type="number" data-fx="${i}" data-k="jour" value="${f.jour}" style="width:58px"><select data-fx="${i}" data-k="compte" style="width:100px">${['bp', 'rev'].map(c => `<option value="${c}" ${f.compte === c ? 'selected' : ''}>${court(c)}</option>`).join('')}</select></div>
+        <input data-fx="${i}" data-k="motif" value="${h(f.motif)}" placeholder="Mot du relevé (ex. NETFLIX)" style="margin-top:4px"></div>`).join('')}<button style="margin-top:8px" data-a="fx-add">＋ Ajouter une charge</button></div>
+      <h2>Règles de tri</h2><div class="card small">${st.regles.map((r, i) => `<div class="row op"><span>${h(r.motif)} → ${h(C.envNom(S, r.env))}</span><button data-a="rg-del" data-v="${i}" aria-label="Supprimer">✕</button></div>`).join('')}<p class="tiny">Les règles se créent quand tu classes une opération.</p></div>
+      <h2 style="color:var(--gold)">👑 Analyse Claude · payant</h2><div class="card gold small" style="opacity:.8">
+        <div class="row op"><span>Clé API</span><span>non configurée</span></div><div class="row op"><span>Coût estimé par analyse</span><span>affiché avant chaque requête</span></div>
+        <div class="row op"><span>Limite de la semaine</span><span>${eur(st.api.limiteSemaine)}</span></div><div class="row op"><span>Crédit restant (estimé)</span><span>—</span></div>
+        <p style="margin:6px 0 0">Disponible en V1.1. Le solde exact reste consultable sur la console Anthropic.</p></div>
+      <h2>Historique des versions</h2><div class="card small">${C.VERSIONS.slice().reverse().map(v => `<div class="op"><div class="row"><b>v${v.v}</b><span class="tiny">${v.date}</span></div><div class="muted">${h(v.notes)}</div></div>`).join('')}</div>
+      <button style="width:100%;margin-top:16px;color:var(--bad)" data-a="reset">${U.confirm === 'reset' ? 'Confirmer : tout effacer sur cet appareil' : 'Effacer toutes les données'}</button>
+      <p class="tiny" style="text-align:center">Suivi Comptes v${C.VERSION} · données stockées uniquement sur cet appareil</p>`;
+  }
+  function vForm() {
+    const f = U.form;
+    return `<div class="row"><b>${f.id ? 'Modifier' : 'Ajouter'} une dépense</b><button data-a="close">Fermer</button></div>
+      <div class="grid2" style="margin-top:10px"><div><label class="f">Montant (€)</label><input type="number" inputmode="decimal" step="0.01" min="0" data-c="f-m" value="${h(f.montant)}" placeholder="25,00"></div><div><label class="f">Date</label><input type="date" data-c="f-d" value="${f.date}"></div></div>
+      <label class="f">Libellé</label><input data-c="f-l" value="${h(f.libelle)}" placeholder="Coiffeur">
+      <label class="f">Compte</label><div class="chips">${[['rev', 'Revolut'], ['bp', 'Banque Pop'], ['esp', 'Espèces']].map(([k, l]) => `<button class="chip ${f.compte === k ? 'on' : ''}" data-a="f-cpt" data-v="${k}">${l}</button>`).join('')}</div>
+      <label class="f">Enveloppe</label><div class="chips">${ENVS().map(e => `<button class="chip ${f.env === e.id ? 'on' : ''}" data-a="f-env" data-v="${e.id}">${h(e.nom)}</button>`).join('')}</div>
+      <details style="margin-top:10px" ${f.commentaire ? 'open' : ''}><summary class="small" style="color:var(--acc);font-weight:500">💬 Ajouter un commentaire</summary><textarea rows="3" data-c="f-c" placeholder="Pour justifier une dépense un peu compliquée">${h(f.commentaire || '')}</textarea></details>
+      <p class="tiny">Une date future range la dépense dans « Prévues ».</p><p class="tiny" id="f-err" style="color:var(--bad)"></p>
+      <button class="btn-p" style="width:100%" data-a="f-save">Enregistrer</button>`;
+  }
+  function vImport(r) {
+    const cmp = r.cmp;
+    const ligne = (o, extra) => `<div class="row small op"><span>${h(o.libelle)} · ${C.fr(o.date)}</span><span>${extra || eur(o.montant)}</span></div>`;
+    let x = `<div class="row"><b>Import ${h(r.banque)}</b><button data-a="close">Fermer</button></div>
+      <p class="small">${r.ajout.length} nouvelle(s) opération(s) · ${r.maj.length} passée(s) de « en attente » à « terminée » · ${r.doublons} déjà connue(s).${r.aClasser ? ` <b class="v-orange">${r.aClasser} à classer.</b>` : ''}</p>`;
+    if (r.erreur) x += `<div class="verdict b-rouge">${h(r.erreur)}</div>`;
+    if (cmp) {
+      x += `<h3>Comparaison saisies / relevé · ${C.fr(cmp.from)} → ${C.fr(cmp.to)}</h3>
+        <div class="grid2" style="grid-template-columns:1fr 1fr 1fr"><div class="card" style="margin:0;text-align:center"><div class="tiny">Saisi</div><b>${eur(cmp.saisi)}</b></div><div class="card" style="margin:0;text-align:center"><div class="tiny">Réel</div><b>${eur(cmp.reel)}</b></div><div class="card ${cmp.ecart > 1 ? 'b-rouge' : 'b-vert'}" style="margin:0;text-align:center"><div class="tiny">Écart</div><b>${eur(cmp.ecart, true)}</b></div></div>
+        ${cmp.jamais.length && cmp.top ? `<div class="verdict b-orange small">${eur(-C.somme(cmp.jamais))} de dépenses jamais saisies, surtout en ${h(C.envNom(S, cmp.top.env === 'aclasser' ? null : cmp.top.env))}.</div>` : ''}
+        <h3><span class="v-vert">●</span> Concordent (${cmp.conc.length})</h3>
+        <h3><span class="v-rouge">●</span> Dans le relevé, jamais saisies (${cmp.jamais.length})</h3><div class="card">${cmp.jamais.map(o => ligne(o)).join('') || '<span class="small muted">Aucune</span>'}</div>
+        <h3><span class="v-orange">●</span> Montant différent (${cmp.diff.length})</h3><div class="card">${cmp.diff.map(([s, o]) => ligne(o, 'saisi ' + eur(s.montant) + ' → réel ' + eur(o.montant))).join('') || '<span class="small muted">Aucun</span>'}</div>
+        <h3><span style="color:var(--acc)">●</span> Saisies non retrouvées (${cmp.nonTrouvees.length})</h3><div class="card">${cmp.nonTrouvees.map(o => `<div class="row small op"><span>${h(o.libelle)} · ${C.fr(o.date)} · ${eur(o.montant)}</span><span><button class="chip" data-a="nt-esp" data-v="${o.id}">Espèces</button> <button class="chip" data-a="nt-del" data-v="${o.id}">Supprimer</button></span></div>`).join('') || '<span class="small muted">Aucune</span>'}</div>
+        <button class="btn-p" style="width:100%;margin-top:10px" data-a="cmp-ok">Valider la comparaison</button>`;
+    } else x += `<button class="btn-p" style="width:100%;margin-top:10px" data-a="close">OK</button>`;
+    return x;
+  }
+
+  /* ---------- Rendu ---------- */
+  function render() {
+    theme();
+    const tabs = [['accueil', 'Accueil'], ['depenses', 'Dépenses'], ['prevision', 'Prévision'], ['bilan', 'Bilan']];
+    $('#nav').innerHTML = tabs.map(([k, l]) => `<button data-a="tab" data-v="${k}" class="${U.tab === k ? 'on' : ''}">${ICON[k]}${l}</button>`).join('') + `<button data-a="tab" data-v="reglages" class="${U.tab === 'reglages' ? 'on' : ''}" aria-label="Réglages">${ICON.reglages}</button>`;
+    const v = { accueil: vAccueil, depenses: vDepenses, prevision: vPrevision, bilan: vBilan, reglages: vReglages }[U.tab];
+    $('#main').innerHTML = v();
+    const sh = $('#sheet');
+    if (U.sheet) { sh.className = 'sheet-bg'; sh.innerHTML = `<div class="sheet">${U.sheet === 'form' ? vForm() : vImport(U.importRes)}</div>`; } else { sh.className = 'hide'; sh.innerHTML = ''; }
+  }
+  const commit = () => { save(); render(); };
+
+  /* ---------- Fichiers ---------- */
+  const pick = (accept, cb) => { const i = document.createElement('input'); i.type = 'file'; i.accept = accept; i.onchange = () => { const f = i.files[0]; if (!f) return; const r = new FileReader(); r.onload = () => cb(r.result, f.name); r.readAsText(f, /\.ofx$/i.test(f.name) ? 'windows-1252' : 'utf-8'); }; i.click(); };
+  async function partager(blob, nom) {
+    const file = new File([blob], nom, { type: blob.type });
+    try { if (navigator.canShare && navigator.canShare({ files: [file] })) { await navigator.share({ files: [file], title: nom }); return true; } } catch (e) { if (e.name === 'AbortError') return false; }
+    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = nom; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1500); return true;
+  }
+  function doImport(txt, nom) {
+    let res;
+    try { res = C.detecter(txt, nom, S.settings.titulaire); } catch (e) { U.importRes = { banque: nom, ajout: [], maj: [], doublons: 0, erreur: 'Fichier non reconnu : ' + e.message + '. Envoie-le à Claude pour adapter l\'import.' }; U.sheet = 'import'; return render(); }
+    const r = C.integrer(S, res);
+    r.banque = res.banque; r.aClasser = r.ajout.filter(o => o.env == null).length;
+    const dep = r.ajout.filter(o => o.montant < 0 && !['interne', 'credit'].includes(o.env));
+    if (dep.length) { const comptes = [...new Set(dep.map(o => o.compte))]; const from = dep.reduce((m, o) => o.date < m ? o.date : m, '9999'), to = dep.reduce((m, o) => o.date > m ? o.date : m, '0000'); r.cmp = C.comparer(S, comptes[0], from, to); }
+    U.importRes = r; U.sheet = 'import'; commit();
+  }
+
+  /* ---------- Actions ---------- */
+  const A = {
+    tab: (v, el) => { U.tab = v; U.open = null; U.confirm = null; window.scrollTo(0, 0); render(); if (el.dataset.x === 'achat') setTimeout(() => { const a = $('#achat'); if (a) a.scrollIntoView({ behavior: 'smooth' }); }, 50); },
+    cal: v => { U.cal = v; render(); },
+    calnav: v => { const n = Number(v); U.calDate = U.cal === 'mois' ? C.addMonths(U.calDate, n) : C.addDays(U.calDate, U.cal === 'semaine' ? 7 * n : n); render(); },
+    calday: v => { U.calDate = v; U.cal = 'jour'; render(); },
+    dep: v => { U.dep = v; render(); },
+    open: v => { U.open = U.open === v ? null : v; U.confirm = null; render(); },
+    setenv: (v, el) => { const o = S.ops.find(x => x.id === v); o.env = el.dataset.x; o.envManuel = true; const cb = document.querySelector(`[data-c="regle"][data-v="${v}"]`); if (cb && cb.checked && ['nour', 'plai', 'tran', 'epar', 'impr', 'interne'].includes(o.env)) { const motif = C.norm(o.libelle).split(' ').slice(0, 2).join(' '); S.settings.regles = S.settings.regles.filter(r => r.motif !== motif); S.settings.regles.unshift({ motif, env: o.env }); S.ops.forEach(x => { if (x.env == null && C.regleMatch(motif, x.libelle)) x.env = o.env; }); } commit(); },
+    del: v => { if (U.confirm !== 'del' + v) { U.confirm = 'del' + v; return render(); } const o = S.ops.find(x => x.id === v); if (o.source === 'manuel') S.ops = S.ops.filter(x => x.id !== v); else o.supprime = true; U.open = null; U.confirm = null; commit(); toast('Opération supprimée'); },
+    ajout: () => { U.form = { montant: '', date: C.today(), libelle: '', compte: 'rev', env: 'plai', commentaire: '' }; U.sheet = 'form'; render(); },
+    close: () => { U.sheet = null; render(); },
+    'f-cpt': v => { lireForm(); U.form.compte = v; render(); },
+    'f-env': v => { lireForm(); U.form.env = v; render(); },
+    'f-save': () => { lireForm(); const f = U.form, m = parseFloat(String(f.montant).replace(',', '.')); if (!(m > 0)) { $('#f-err').textContent = 'Entre un montant d\'abord'; return; } if (!f.libelle.trim()) { $('#f-err').textContent = 'Entre un libellé'; return; } S.ops.push({ id: C.uid(), date: f.date || C.today(), libelle: f.libelle.trim(), montant: -Math.round(m * 100) / 100, compte: f.compte, env: f.env, source: 'manuel', commentaire: f.commentaire.trim() }); U.sheet = null; commit(); toast(f.date > C.today() ? 'Ajoutée aux dépenses prévues' : 'Dépense enregistrée'); },
+    import: () => pick('.csv,.ofx,.qif,.txt,text/csv', doImport),
+    'nt-esp': v => { const o = S.ops.find(x => x.id === v); o.compte = 'esp'; U.importRes.cmp.nonTrouvees = U.importRes.cmp.nonTrouvees.filter(x => x.id !== v); U.importRes.cmp.saisi += o.montant; U.importRes.cmp.ecart = U.importRes.cmp.reel - U.importRes.cmp.saisi; commit(); },
+    'nt-del': v => { S.ops = S.ops.filter(x => x.id !== v); const c = U.importRes.cmp, o = c.nonTrouvees.find(x => x.id === v); c.nonTrouvees = c.nonTrouvees.filter(x => x.id !== v); c.saisi += o.montant; c.ecart = c.reel - c.saisi; commit(); },
+    'cmp-ok': () => { C.validerComparaison(S, U.importRes.cmp); U.sheet = null; commit(); toast('Comparaison enregistrée'); },
+    xlsx: async () => { const b = new Blob([C.exportClasseur(S)], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }); await partager(b, 'suivi-comptes-' + C.today() + '.xlsx'); },
+    backup: async () => { const b = new Blob([JSON.stringify(S, null, 1)], { type: 'application/json' }); if (await partager(b, 'suivi-comptes-sauvegarde-' + C.today() + '.json')) { S.derniereSauvegarde = new Date().toISOString(); commit(); toast('Sauvegarde créée'); } },
+    restore: () => pick('.json,application/json', txt => { try { const d = JSON.parse(txt); if (!d.settings || !d.ops) throw 0; S = C.migrate(d); commit(); toast('Sauvegarde restaurée : ' + S.ops.length + ' opérations'); } catch (e) { toast('Fichier de sauvegarde non valide'); } }),
+    theme: v => { S.settings.theme = v; commit(); },
+    pcompte: v => { U.pCompte = v; render(); }, pcat: v => { U.pCat = v; render(); }, phz: v => { U.pHz = v; render(); }, bil: v => { U.bil = v; render(); },
+    'achat-env': v => { lireAchat(); U.achat.env = v; U.achatRes = null; render(); },
+    'achat-cpt': v => { lireAchat(); U.achat.compte = v; U.achatRes = null; render(); },
+    'achat-test': () => { lireAchat(); const m = parseFloat(String(U.achat.montant).replace(',', '.')); if (!(m > 0)) { $('#achat-err').textContent = 'Entre un montant d\'abord'; return; } U.achat.montant = m; U.achatRes = C.peuxAcheter(S, m, U.achat.env, U.achat.compte); render(); },
+    'achat-envie': () => { const a = U.achat; S.envies.push({ id: C.uid(), libelle: a.libelle || 'Envie ' + C.envNom(S, a.env).toLowerCase(), montant: Number(a.montant), env: a.env, compte: a.compte, ajoute: new Date().toISOString() }); U.achatRes = null; commit(); toast('Ajouté à ta liste d\'envies : rendez-vous dans 48 h'); },
+    'achat-ok': () => { const a = U.achat; U.form = { montant: a.montant, date: C.today(), libelle: a.libelle || '', compte: a.compte, env: a.env, commentaire: '' }; U.sheet = 'form'; render(); },
+    'envie-ok': v => { const e = S.envies.find(x => x.id === v); S.envies = S.envies.filter(x => x.id !== v); U.form = { montant: e.montant, date: C.today(), libelle: e.libelle, compte: e.compte || 'rev', env: e.env, commentaire: '' }; U.sheet = 'form'; commit(); },
+    'envie-ko': v => { const e = S.envies.find(x => x.id === v); S.envies = S.envies.filter(x => x.id !== v); S.enviesAbandonnees = (S.enviesAbandonnees || 0) + e.montant; commit(); toast(eur(e.montant) + ' économisés 👏'); },
+    'fx-del': v => { S.settings.fixes.splice(Number(v), 1); commit(); },
+    'fx-add': () => { S.settings.fixes.push({ id: C.uid(), libelle: 'Nouvelle charge', montant: 0, jour: 1, compte: 'bp', motif: '' }); commit(); },
+    'rg-del': v => { S.settings.regles.splice(Number(v), 1); commit(); },
+    claude: () => toast('Analyse Claude : prévue pour la version 1.1'),
+    reset: () => { if (U.confirm !== 'reset') { U.confirm = 'reset'; return render(); } S = C.defaultState(); U.confirm = null; commit(); toast('Données effacées'); }
+  };
+  function lireForm() { const g = k => { const e = document.querySelector(`[data-c="${k}"]`); return e ? e.value : ''; }; Object.assign(U.form, { montant: g('f-m'), date: g('f-d'), libelle: g('f-l'), commentaire: g('f-c') }); }
+  function lireAchat() { const m = document.querySelector('[data-c="achat-m"]'), l = document.querySelector('[data-c="achat-l"]'); if (m) U.achat.montant = m.value; if (l) U.achat.libelle = l.value; }
+
+  document.addEventListener('click', e => {
+    const el = e.target.closest('[data-a]'); if (!el) return;
+    if (el.tagName === 'A') e.preventDefault();
+    const f = A[el.dataset.a]; if (f) f(el.dataset.v, el);
+  });
+  document.addEventListener('change', e => {
+    const el = e.target, d = el.dataset;
+    if (d.c === 'comment') { S.ops.find(x => x.id === d.v).commentaire = el.value; save(); return; }
+    if (d.c === 'internes') { U.internes = el.checked; return render(); }
+    if (d.s) { S.settings[d.s] = Number(el.value); return commit(); }
+    if (d.env !== undefined) { S.settings.enveloppes[Number(d.env)].pct = Number(el.value); return commit(); }
+    if (d.solde) { S.soldes[d.solde] = { montant: Number(el.value), date: C.today(), source: 'Saisie manuelle' }; return commit(); }
+    if (d.fx !== undefined) { const f = S.settings.fixes[Number(d.fx)]; f[d.k] = ['montant', 'jour'].includes(d.k) ? Number(el.value) : el.value; return commit(); }
+  });
+  document.addEventListener('click', e => { if (e.target.id === 'sheet') { U.sheet = null; render(); } });
+
+  render();
+  if ('serviceWorker' in navigator && /github\.io$|localhost/.test(location.hostname)) navigator.serviceWorker.register('sw.js').catch(() => {});
+})();
+</script>
+</body></html>
