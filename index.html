@@ -72,10 +72,11 @@ svg text{fill:var(--tx3);font-size:10px}
 (function (root) {
   'use strict';
   const C = {};
-  C.VERSION = '1.2.2';
+  C.VERSION = '1.3';
   C.VERSIONS = [
     { v: '1.0', date: '29/11/2026', notes: "Première version : Accueil, Dépenses, Prévision, Bilan, Réglages · import CSV Revolut et OFX/CSV Banque Pop · comparaison saisies / relevé · export Excel · sauvegarde Drive · liste d'envies 48 h." },
     { v: '1.0.1', date: '29/11/2026', notes: 'Deux boutons d\'import séparés : relevé Banque Populaire et relevé Revolut, avec message clair si le fichier ne correspond pas à la banque choisie.' },
+    { v: '1.3', date: '29/11/2026', notes: "Prévision « Cumul » sur 12 mois (report de la BP, Livret A cumulé, types de mois serré / normal / confortable calculés et modifiables) · charges annuelles et mois actifs (taxe foncière mensualisée) dans toutes les projections · catégories de charges · import d'un fichier privé de charges · budgets par type de mois dans les Réglages, avec mini mode d'emploi." },
     { v: '1.2.2', date: '29/11/2026', notes: "Bilan hebdo, analyse de la semaine : case à cocher par dépense pour la marquer justifiée (commentaire facultatif), liste « Justifiées » réversible, compteur, étape validée automatiquement quand tout est justifié, bouton « Tout justifier » · colonne « Justifiée » dans l'export Excel · correctif : un solde saisi à la main ne se voit plus retirer une seconde fois les paiements en attente." },
     { v: '1.2.1', date: '29/11/2026', notes: "Accueil : « Budget restant » au centre du camembert, « Solde Banque Pop » et « Solde Revolut » en dessous · date de début du suivi (Réglages → Budget) : les dépenses antérieures restent dans l'historique mais ne comptent plus dans les budgets." },
     { v: '1.2', date: '29/11/2026', notes: "Bilan hebdo du lundi (imports, analyse de la semaine, charges restantes, prévision avec simulateur et virement appliqué) · Accueil simplifié avec camembert Mois / Semaine / Jour · Réglages repliables, charges fixes avec montant cible, règles de tri regroupées par enveloppe · Livret A et réserve masqués." }
@@ -132,7 +133,7 @@ svg text{fill:var(--tx3);font-size:10px}
         ['INTERMARCHE', 'nour'], ['MONOPRIX', 'nour'], ['FRANPRIX', 'nour'], ['PICARD', 'nour'], ['BOULANGERIE', 'nour'], ['GRAND FRAIS', 'nour'],
         ['TOTAL ACCESS', 'tran'], ['ESSO', 'tran'], ['SHELL', 'tran'], ['STATION', 'tran'], ['PEAGE', 'tran'], ['SANEF', 'tran'], ['APRR', 'tran']
       ].map(r => ({ motif: r[0], env: r[1] })),
-      api: { credit: 0, limiteSemaine: 0.5 }, fixesCamembert: true, budgetJour: 15, debutSuivi: null
+      api: { credit: 0, limiteSemaine: 0.5 }, fixesCamembert: true, budgetJour: 15, debutSuivi: null, typesMois: { serre: 10, normal: 12, confortable: 14 }, seuilType: 50, moisForces: {}, annuelles: []
     },
     soldes: {
       bp: { montant: 0, date: '2026-01-01', source: 'à renseigner' }, rev: { montant: 0, date: '2026-01-01', source: 'à renseigner' },
@@ -148,7 +149,19 @@ svg text{fill:var(--tx3);font-size:10px}
   C.ENV_LABEL = { fixe: 'Charge fixe', revenu: 'Revenu', interne: 'Transfert interne', credit: 'Crédit', epar: 'Épargne', impr: 'Imprévus' };
   C.envNom = (S, id) => { const e = C.env(S, id); return e ? e.nom : (C.ENV_LABEL[id] || 'À classer'); };
   C.totalFixes = (S, compte) => S.settings.fixes.filter(f => !compte || f.compte === compte).reduce((a, f) => a + f.montant, 0);
-  C.resteAVivre = S => S.settings.salaireBase - C.totalFixes(S);
+  C.CATS = ['Maison', 'Voiture', 'Assurance', 'Télécom', 'Abonnement', 'Banque', 'Crédit', 'Impôts', 'Autre'];
+  C.FREQ = { annuel: 'Annuelle', semestriel: '2 fois par an', bisannuel: 'Tous les 2 ans' };
+  C.fixeActif = (f, d) => !f.moisActifs || !f.moisActifs.length || f.moisActifs.includes(Number(d.slice(5, 7)));
+  C.annuelleTombe = (a, ym) => { const y = Number(ym.slice(0, 4)), m = Number(ym.slice(5, 7)); if (!(a.mois || []).includes(m)) return false; return a.freq !== 'bisannuel' || ((y - (a.anneeDepart || y)) % 2 === 0); };
+  C.annuellesDuMois = (S, ym) => (S.settings.annuelles || []).filter(a => C.annuelleTombe(a, ym));
+  C.moyenneAnnuelles = S => (S.settings.annuelles || []).reduce((t, a) => t + a.montant * (a.mois || []).length / (a.freq === 'bisannuel' ? 24 : 12), 0);
+  C.resteAVivre = S => S.settings.salaireBase - C.totalFixes(S) - C.moyenneAnnuelles(S);
+  C.echeances = (S, d) => {
+    const jm = Number(d.slice(8)), dim = C.dim(d), ym = d.slice(0, 7), out = [];
+    S.settings.fixes.forEach(f => { if (jm === Math.min(f.jour, dim) && C.fixeActif(f, d) && !C.fixeVu(S, f, ym)) out.push({ libelle: f.libelle, montant: f.montant, compte: f.compte, cat: f.cat || 'Autre', type: 'fixe' }); });
+    C.annuellesDuMois(S, ym).forEach(a => { if (jm === Math.min(a.jour || 15, dim)) out.push({ libelle: a.libelle, montant: a.montant, compte: a.compte || 'bp', cat: a.cat || 'Autre', type: 'annuelle' }); });
+    return out;
+  };
   C.budgetMois = (S, envId) => { const e = C.env(S, envId); return e ? C.resteAVivre(S) * e.pct / 100 : 0; };
   C.budgetJour = (S, envId, dateStr) => C.budgetMois(S, envId) / C.dim(dateStr || C.today());
   C.virementConseille = S => C.ENV_JOUR.reduce((a, id) => a + C.budgetMois(S, id), 0) * 12 / 52;
@@ -202,9 +215,7 @@ svg text{fill:var(--tx3);font-size:10px}
     // Paiements en attente : absents de la colonne Solde d'un relevé importé, mais déjà inclus dans un solde saisi à la main
     const soldeManuel = !/Revolut|Banque Populaire|OFX|CSV/.test(s.source || '');
     S.ops.filter(o => o.compte === compteId && o.source === 'import' && o.statut === 'attente' && !o.supprime && (!soldeManuel || o.date > s.date)).forEach(o => { v += o.montant; });
-    S.settings.fixes.filter(f => f.compte === compteId).forEach(f => {
-      for (let d = C.addDays(s.date, 1); d <= t; d = C.addDays(d, 1)) if (Number(d.slice(8)) === Math.min(f.jour, C.dim(d)) && !C.fixeVu(S, f, d.slice(0, 7))) v -= f.montant;
-    });
+    for (let d = C.addDays(s.date, 1); d <= t; d = C.addDays(d, 1)) C.echeances(S, d).filter(e => e.compte === compteId).forEach(e => { v -= e.montant; });
     return v;
   };
 
@@ -216,7 +227,7 @@ svg text{fill:var(--tx3);font-size:10px}
     const quot = C.ENV_JOUR.reduce((a, id) => a + C.budgetJour(S, id, t), 0);
     for (let d = C.addDays(t, 1); d <= jusqua; d = C.addDays(d, 1)) {
       const jm = Number(d.slice(8)), dim = C.dim(d), ev = [];
-      st.fixes.forEach(f => { if (jm === Math.min(f.jour, dim) && !C.fixeVu(S, f, d.slice(0, 7))) { if (f.compte === 'bp') bp -= f.montant; else if (f.compte === 'rev') rev -= f.montant; ev.push([f.libelle, -f.montant, f.compte]); } });
+      C.echeances(S, d).forEach(e => { if (e.compte === 'bp') bp -= e.montant; else if (e.compte === 'rev') rev -= e.montant; ev.push([e.libelle, -e.montant, e.compte]); });
       if (jm === 1) { const ep = C.budgetMois(S, 'epar') + C.budgetMois(S, 'impr'); bp -= ep; ev.push(['Virement Livret A (épargne + imprévus)', -ep, 'bp']); bp -= revFixes; rev += revFixes; ev.push(['Virement Revolut (charges Revolut)', -revFixes, 'bp']); }
       if (C.parse(d).getDay() === st.virementJour) { const vs = C.virementSemaine(S, d); bp -= vs; rev += vs; ev.push(['Virement Revolut hebdo' + (S.virementsSemaine && S.virementsSemaine[C.weekStart(d)] != null ? ' (appliqué)' : ''), -vs, 'bp']); }
       if (jm === Math.min(st.jourSalaire, dim)) { bp += st.salaireBase; ev.push(['Salaire (base prudente)', st.salaireBase, 'bp']); }
@@ -245,12 +256,12 @@ svg text{fill:var(--tx3);font-size:10px}
   C.simMois = (S, p) => {
     const base = S.settings.salaireBase, bj = p.bj, hb = Math.max(0, p.hb || 0), paie = p.paie || base;
     const fbp = C.fixesBP(S, p.resil), frev = C.fixesRevArrondi(S), q = bj * 365 / 12;
-    const eg = base - fbp - frev - q - hb, sur = Math.max(0, paie - base);
-    return { base, fbp, frev, q, hb, eg, sur, et: eg + sur, vir: bj * 7 + hb * 12 / 52, plafond: Math.max(0, (base - fbp - frev - hb) * 12 / 365), paie };
+    const ann = C.moyenneAnnuelles(S), eg = base - fbp - frev - ann - q - hb, sur = Math.max(0, paie - base);
+    return { base, fbp, frev, ann, q, hb, eg, sur, et: eg + sur, vir: bj * 7 + hb * 12 / 52, plafond: Math.max(0, (base - fbp - frev - ann - hb) * 12 / 365), paie };
   };
   C.chargesRestantes = S => {
     const t = C.today(), fin = C.addDays(C.prochainSalaire(S), -1), out = [];
-    for (let d = t; d <= fin; d = C.addDays(d, 1)) S.settings.fixes.forEach(f => { if (Number(d.slice(8)) === Math.min(f.jour, C.dim(d)) && !C.fixeVu(S, f, d.slice(0, 7))) out.push({ date: d, libelle: f.libelle, montant: f.montant, compte: f.compte }); });
+    for (let d = t; d <= fin; d = C.addDays(d, 1)) C.echeances(S, d).forEach(e => out.push({ date: d, ...e }));
     return out;
   };
   C.jusquALaPaie = (S, bj, ev) => {
@@ -282,6 +293,52 @@ svg text{fill:var(--tx3);font-size:10px}
     C.ENV_JOUR.forEach(id => parts.push({ id, nom: C.envNom(S, id), budget: C.budgetJour(S, id, t) * jours, dep: C.depense(S, id, from, to), env: true }));
     const env = parts.filter(p => p.env);
     return { from, to, parts, dispo: env.reduce((a, p) => a + p.budget - p.dep, 0), budgetEnv: env.reduce((a, p) => a + p.budget, 0) };
+  };
+
+
+  /* ---------- v1.3 : cumul mois par mois, types de mois, import de charges ---------- */
+  C.TYPES = { serre: 'Serré', normal: 'Normal', confortable: 'Confortable' };
+  C.chargesMois = (S, ym) => {
+    const d1 = ym + '-01', lignes = [];
+    S.settings.fixes.forEach(f => { if (C.fixeActif(f, d1)) lignes.push({ libelle: f.libelle, montant: C.montantFixe(f, true), compte: f.compte, cat: f.cat || 'Autre', type: 'fixe' }); });
+    C.annuellesDuMois(S, ym).forEach(a => lignes.push({ libelle: a.libelle, montant: a.montant, compte: a.compte || 'bp', cat: a.cat || 'Autre', type: 'annuelle' }));
+    return lignes;
+  };
+  C.virementLivretA = S => C.budgetMois(S, 'epar') + C.budgetMois(S, 'impr');
+  C.cumul = (S, n, bjNormal) => {
+    const st = S.settings, tm = st.typesMois || { serre: 10, normal: 12, confortable: 14 }, seuil = st.seuilType != null ? st.seuilType : 50;
+    const bjN = bjNormal != null ? bjNormal : tm.normal, la = C.virementLivretA(S), t = C.today(), rows = [];
+    const p = C.projection(S, 'bp', C.monthEnd(t)), finCourant = p.length ? p[p.length - 1].bp : C.soldeTheorique(S, 'bp');
+    let bp = finCourant, livret = (S.soldes.livA ? S.soldes.livA.montant : 0);
+    for (let i = 1; i <= n; i++) {
+      const ms = C.addMonths(t, i), ym = ms.slice(0, 7), jours = C.dim(ms), lignes = C.chargesMois(S, ym);
+      const charges = lignes.reduce((a, l) => a + l.montant, 0);
+      const auto = C.typeAuto(S, ym, bjN, charges);
+      const type = (st.moisForces || {})[ym] || auto;
+      const bj = type === 'normal' ? bjN : tm[type], quot = bj * jours;
+      const net = st.salaireBase - charges - la - quot;
+      const depart = bp; bp += net; livret += la;
+      rows.push({ ym, mois: C.MOIS_C[C.parse(ms).getMonth()] + ' ' + ym.slice(2, 4), depart, charges, lignes, la, bj, quot, net, fin: bp, livret, type, auto, force: !!(st.moisForces || {})[ym] });
+    }
+    const bas = rows.reduce((m, r) => r.fin < m.fin ? r : m, rows[0] || { fin: finCourant });
+    return { finCourant, rows, bas, la };
+  };
+  C.typeAuto = (S, ym, bjN, charges) => {
+    const st = S.settings, tm = st.typesMois || { serre: 10, normal: 12, confortable: 14 }, seuil = st.seuilType != null ? st.seuilType : 50;
+    if (charges == null) charges = C.chargesMois(S, ym).reduce((a, l) => a + l.montant, 0);
+    const net = st.salaireBase - charges - C.virementLivretA(S) - (bjN != null ? bjN : tm.normal) * C.dim(ym + '-01');
+    return net < -seuil ? 'serre' : net > seuil ? 'confortable' : 'normal';
+  };
+  C.typeDuMois = (S, ym) => (S.settings.moisForces || {})[ym] || C.typeAuto(S, ym);
+  C.bjDuMois = (S, ym) => (S.settings.typesMois || { serre: 10, normal: 12, confortable: 14 })[C.typeDuMois(S, ym)];
+  C.importerCharges = (S, data) => {
+    const r = { fixesAjout: 0, fixesMaj: 0, annuelles: 0 };
+    (data.fixes || []).forEach(n => {
+      const e = S.settings.fixes.find(f => C.norm(f.libelle) === C.norm(n.libelle) || (n.ancien && C.norm(f.libelle) === C.norm(n.ancien)));
+      if (e) { Object.assign(e, n); delete e.ancien; r.fixesMaj++; } else { const f = { id: C.uid(), ...n }; delete f.ancien; S.settings.fixes.push(f); r.fixesAjout++; }
+    });
+    if (data.annuelles) { S.settings.annuelles = data.annuelles.map(a => ({ id: C.uid(), ...a })); r.annuelles = data.annuelles.length; }
+    return r;
   };
 
   /* ---------- Je peux acheter ? ---------- */
@@ -494,7 +551,7 @@ svg text{fill:var(--tx3);font-size:10px}
   const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { mem = JSON.parse(JSON.stringify(S)); } };
   S = load();
 
-  const U = { tab: 'accueil', cal: 'mois', calDate: C.today(), dep: 'passees', internes: false, open: null, pCompte: 'tous', pCat: 'global', pHz: '1m', bil: 'semaine', donutP: 's', calOpen: false, rOpen: {}, hOpen: {}, sim: { mode: 'paie', bj: null, hb: 0, paie: null, resil: false }, achat: { montant: '', env: 'plai', compte: 'rev' }, achatRes: null, form: null, sheet: null, confirm: null };
+  const U = { tab: 'accueil', cal: 'mois', calDate: C.today(), dep: 'passees', internes: false, open: null, pCompte: 'tous', pCat: 'global', pHz: '1m', bil: 'semaine', donutP: 's', calOpen: false, rOpen: {}, hOpen: {}, cumBj: null, cumOpen: null, sim: { mode: 'paie', bj: null, hb: 0, paie: null, resil: false }, achat: { montant: '', env: 'plai', compte: 'rev' }, achatRes: null, form: null, sheet: null, confirm: null };
   const $ = s => document.querySelector(s);
   const h = s => String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
   const eur = C.eur;
@@ -589,7 +646,7 @@ svg text{fill:var(--tx3);font-size:10px}
     const b = C.bilanSemaine(S), imp = C.importsFaits(S), an = C.analyseSemaine(S), ch = C.chargesRestantes(S);
     const st = [imp.bp && imp.rev, anaFaite(b, an), !!b.cha, !!b.prev], n = st.filter(Boolean).length;
     const di = imp.derniers, sim = U.sim;
-    if (sim.bj == null) sim.bj = S.settings.budgetJour || 15;
+    if (sim.bj == null) { const w = S.virementsSemaine[C.weekStart(C.today())]; sim.bj = w != null ? Math.round(w / 7 * 2) / 2 : C.bjDuMois(S, C.today().slice(0, 7)); }
     if (sim.paie == null) { const p = C.dernierePaie(S); sim.paie = p ? p.montant : S.settings.salaireBase; }
     const sm = C.simMois(S, sim);
     if (b.ev == null) b.ev = Math.max(0, Math.round(sm.et));
@@ -634,15 +691,15 @@ svg text{fill:var(--tx3);font-size:10px}
         <p class="small" style="margin:8px 0 0">${jp.ok ? '<span class="v-vert">Mois idéal tenu</span>' : `<span class="v-orange">Il manquera ${eur(b.ev - jp.fin)} sur l'épargne visée</span>`} · plafond : <b>${eur(jp.plafond)}/jour</b></p>
         <button class="btn-p" style="width:100%;margin-top:10px" data-a="sim-appsem">Appliquer ${eur(jp.vir)} à cette semaine</button>`;
     }
-    const m = C.simMois(S, sim), tot = Math.max(m.base, m.fbp + m.frev + m.hb + m.q);
+    const m = C.simMois(S, sim), tot = Math.max(m.base, m.fbp + m.frev + m.ann + m.hb + m.q);
     return `<label class="f">Courses + carburant hors budget jour (€/mois)</label><input type="number" min="0" step="10" value="${sim.hb}" data-sim="hb">
       <label class="f">Paie reçue ce mois${C.dernierePaie(S) ? ' · relevé BP du ' + C.fr(C.dernierePaie(S).date) : ''}</label><input type="number" step="0.01" value="${sim.paie}" data-sim="paie">
       <label class="small" style="display:flex;gap:8px;align-items:center;margin-top:10px"><input type="checkbox" data-sim="resil" style="width:auto" ${sim.resil ? 'checked' : ''}> Résiliations faites (charges cibles)</label>${sim.resil && C.fixesBP(S, true) === C.fixesBP(S, false) ? '<p class="tiny v-orange" style="margin:4px 0 0">Aucun montant cible saisi : renseigne-les dans Réglages → Charges fixes.</p>' : ''}
       <div class="grid2" style="grid-template-columns:1fr 1fr 1fr;margin-top:10px">${k('Virement / sem.', eur(m.vir))}${k('Épargne garantie', eur(m.eg), m.eg < 0 ? 'v-rouge' : 'v-vert', m.eg < 0 ? 'var(--badbg)' : '')}${k('Épargne totale', eur(m.et), m.et < 0 ? 'v-rouge' : '')}</div>
       ${m.eg < 0 ? `<div class="verdict b-rouge small">À ${eur(sim.bj)}/jour, la paie de base ne suffit pas : il manque ${eur(-m.eg)} par mois. Plafond : ${eur(m.plafond)}/jour.</div>` : ''}
-      <div style="display:flex;height:14px;border-radius:7px;overflow:hidden;margin-top:10px;background:var(--neu)"><div style="width:${(m.fbp + m.frev + m.hb) / tot * 100}%;background:var(--c1)"></div><div style="width:${m.q / tot * 100}%;background:${m.eg < 0 ? 'var(--bad)' : 'var(--c2)'}"></div><div style="width:${Math.max(0, m.eg) / tot * 100}%;background:var(--ok)"></div></div>
+      <div style="display:flex;height:14px;border-radius:7px;overflow:hidden;margin-top:10px;background:var(--neu)"><div style="width:${(m.fbp + m.frev + m.ann + m.hb) / tot * 100}%;background:var(--c1)"></div><div style="width:${m.q / tot * 100}%;background:${m.eg < 0 ? 'var(--bad)' : 'var(--c2)'}"></div><div style="width:${Math.max(0, m.eg) / tot * 100}%;background:var(--ok)"></div></div>
       <div class="legend"><span><i style="background:var(--c1)"></i>Charges</span><span><i style="background:var(--c2)"></i>Quotidien</span><span><i style="background:var(--ok)"></i>Épargne</span></div>
-      ${L('Paie de base', m.base)}${L('Charges fixes BP (' + (sim.resil ? 'cibles' : 'actuelles') + ')', -m.fbp)}${L('Fixes Revolut (arrondi, 1×/mois)', -m.frev)}${L('Quotidien (' + eur(sim.bj) + ' × 365 / 12)', -m.q)}${L('Hors budget jour', -m.hb)}${L('= Épargne garantie', m.eg, true)}${L('+ Surplus de paie', m.sur)}${L('= Épargne totale du mois', m.et, true)}
+      ${L('Paie de base', m.base)}${L('Charges fixes BP (' + (sim.resil ? 'cibles' : 'actuelles') + ')', -m.fbp)}${L('Fixes Revolut (arrondi, 1×/mois)', -m.frev)}${L('Charges annuelles (moyenne / mois)', -m.ann)}${L('Quotidien (' + eur(sim.bj) + ' × 365 / 12)', -m.q)}${L('Hors budget jour', -m.hb)}${L('= Épargne garantie', m.eg, true)}${L('+ Surplus de paie', m.sur)}${L('= Épargne totale du mois', m.et, true)}
       <p class="small" style="margin:8px 0 0">Plafond : <b>${eur(m.plafond)}/jour</b></p>
       <div class="grid2" style="margin-top:10px"><button data-a="sim-ev">Viser ${eur(Math.max(0, m.et))} d'épargne</button><button class="btn-p" data-a="sim-appdef">Appliquer ${eur(m.vir)}/sem.</button></div>
       <p class="tiny">« Appliquer » fixe le virement hebdo par défaut des semaines suivantes.</p>`;
@@ -719,8 +776,29 @@ svg text{fill:var(--tx3);font-size:10px}
     for (let i = 0; i < n; i++) { const ms = C.addMonths(t, i), s = i ? ms : t; b.push([s, C.monthEnd(ms), C.MOIS_C[C.parse(ms).getMonth()]]); }
     return { from: t, to: b[b.length - 1][1], buckets: b };
   }
+  function vCumul() {
+    const tm = S.settings.typesMois, bjN = U.cumBj != null ? U.cumBj : tm.normal, c = C.cumul(S, 12, bjN), dot = { serre: 'var(--bad)', normal: 'var(--warn)', confortable: 'var(--ok)' };
+    const debut = c.rows[0].depart, fin = c.rows[c.rows.length - 1].fin, livret0 = S.soldes.livA ? S.soldes.livA.montant : 0;
+    return `<div class="card">
+      <div class="grid2 small"><div><div class="tiny">Départ BP (fin ${C.MOIS[C.parse(C.today()).getMonth()]} projetée)</div><b>${eur(debut)}</b></div><div><div class="tiny">Livret A aujourd'hui</div><b>${eur(livret0)}</b></div></div>
+      <div class="row" style="align-items:baseline;margin-top:10px"><span class="small muted">Budget par jour, mois normal</span><b id="cum-bj" style="font-size:20px">${eur(bjN)}</b></div>
+      <input type="range" min="6" max="25" step="0.5" value="${bjN}" data-cum="bj" style="width:100%;padding:0;border:0">
+      <p class="tiny" style="margin:2px 0 0">Mois serré ${eur(tm.serre)}/j · confortable ${eur(tm.confortable)}/j (Réglages → Types de mois).${U.cumBj != null && U.cumBj !== tm.normal ? ` <a href="#" data-a="cum-save" style="color:var(--acc)">Enregistrer ${eur(bjN)} comme budget normal</a>` : ''}</p>
+      <p class="small" style="margin:10px 0 0">Sur 12 mois : BP <b class="${fin - debut < 0 ? 'v-rouge' : 'v-vert'}">${eur(fin - debut, true)}</b> · Livret A <b class="v-vert">${eur(c.la * 12, true)}</b><br><span class="tiny">Point bas BP : ${eur(c.bas.fin)} fin ${h(c.bas.mois)}</span></p></div>
+      <div class="card" style="padding:8px 10px"><table style="width:100%;border-collapse:collapse;font-size:13px;table-layout:fixed"><colgroup><col style="width:27%"><col style="width:24%"><col style="width:25%"><col style="width:24%"></colgroup>
+      <thead><tr class="tiny"><th style="text-align:left;font-weight:500;padding:4px 0">Mois</th><th style="text-align:right;font-weight:500">Charges</th><th style="text-align:right;font-weight:500">Fin BP</th><th style="text-align:right;font-weight:500">Livret A</th></tr></thead><tbody>
+      ${c.rows.map(r => `<tr style="border-top:.5px solid var(--bd)"><td style="padding:7px 0;white-space:nowrap"><button data-a="mtype" data-v="${r.ym}" aria-label="Type du mois : ${C.TYPES[r.type]}" style="border:0;padding:0 6px 0 0;background:none"><i style="display:inline-block;width:10px;height:10px;border-radius:5px;background:${dot[r.type]};${r.force ? 'outline:2px solid var(--tx);outline-offset:1px' : ''}"></i></button><span data-a="cumopen" data-v="${r.ym}" style="cursor:pointer">${h(r.mois)}</span></td>
+        <td style="text-align:right" data-a="cumopen" data-v="${r.ym}">${eur(Math.round(r.charges))}</td><td style="text-align:right;font-weight:600" class="${r.fin < 0 ? 'v-rouge' : ''}">${eur(Math.round(r.fin))}</td><td style="text-align:right" class="v-vert">${eur(Math.round(r.livret))}</td></tr>
+        ${U.cumOpen === r.ym ? `<tr><td colspan="4" class="small" style="padding:0 0 8px">${[...r.lignes.filter(l => l.type === 'fixe').reduce((m, l) => m.set(l.cat, (m.get(l.cat) || 0) + l.montant), new Map())].map(([k, v]) => `<div class="row muted"><span>${h(k)}</span><span>${eur(v)}</span></div>`).join('')}
+          ${r.lignes.filter(l => l.type === 'annuelle').map(l => `<div class="row v-orange"><span>Annuelle · ${h(l.libelle)}</span><span>${eur(l.montant)}</span></div>`).join('')}
+          <div class="row muted"><span>Quotidien (${eur(r.bj)} × ${C.dim(r.ym + '-01')} j, mois ${C.TYPES[r.type].toLowerCase()})</span><span>${eur(r.quot)}</span></div><div class="row muted"><span>Virement Livret A</span><span>${eur(r.la)}</span></div>
+          <div class="row" style="font-weight:600"><span>Résultat du mois</span><span class="${r.net < 0 ? 'v-rouge' : 'v-vert'}">${eur(r.net, true)}</span></div></td></tr>` : ''}`).join('')}</tbody></table>
+      <div class="legend"><span><i style="background:var(--ok)"></i>confortable</span><span><i style="background:var(--warn)"></i>normal</span><span><i style="background:var(--bad)"></i>serré</span><span>⊙ = type forcé</span></div>
+      <p class="tiny" style="margin:6px 0 0">Touche un mois pour le détail. Touche sa pastille pour changer son type (auto → serré → normal → confortable → auto). Le reste Revolut de fin de mois part en réserve : il n'est pas compté ici.</p></div>`;
+  }
   function vPrevision() {
     const hz = horizon(), cpt = U.pCompte, cat = U.pCat;
+    if (cat === 'cumul') return `<div class="chips" style="margin-top:12px">${[['global', 'Vue globale'], ['cumul', 'Cumul'], ['fixe', 'Charges fixes'], ['epar', 'Épargne'], ['nour', 'Nourriture'], ['plai', 'Plaisirs'], ['tran', 'Transport'], ['impr', 'Imprévus']].map(([k, l]) => `<button class="chip ${cat === k ? 'on' : ''}" data-a="pcat" data-v="${k}">${l}</button>`).join('')}</div>${vCumul()}<div class="card" id="achat">${vAchat()}</div>`;
     let chart = '', resume = '';
     const fixesDans = (a, b) => { let s = 0; for (let d = a; d <= b; d = C.addDays(d, 1)) S.settings.fixes.forEach(f => { if ((cpt === 'tous' || f.compte === cpt) && Number(d.slice(8)) === Math.min(f.jour, C.dim(d)) && !C.fixeVu(S, f, d.slice(0, 7)) && d >= C.today()) s += f.montant; }); return s; };
     const jours = (a, b) => C.diffDays(a, b) + 1;
@@ -734,10 +812,18 @@ svg text{fill:var(--tx3);font-size:10px}
       const pb = C.pointBas(S);
       resume = `Point le plus bas sur la période : <b class="${bas.v < 0 ? 'v-rouge' : bas.v < S.settings.seuilJuste ? 'v-orange' : 'v-vert'}">${eur(bas.v)}</b> le ${C.fr(pts[bas.i].d)}.<br>BP avant le prochain salaire (${C.fr(C.prochainSalaire(S))}) : <b class="v-${pb.v < 0 ? 'rouge' : pb.v < S.settings.seuilJuste ? 'orange' : 'vert'}">${eur(pb.v)}</b> au plus bas.<br><span class="tiny">Prime non comptée. Salaire compté à ${eur(S.settings.salaireBase)}. Revolut : dépenses supposées au rythme du budget.</span>`;
     } else if (cat === 'fixe') {
-      const d = hz.buckets.map(b => Math.round(fixesDans(b[0], b[1]) * 100) / 100);
-      chart = barChart(hz.buckets.map(b => b[2]), [{ name: 'Charges fixes', data: d, color: COL.fixe }]);
-      resume = `${eur(d.reduce((a, b) => a + b, 0))} de prélèvements fixes à venir sur la période (${cpt === 'tous' ? 'tous comptes' : court(cpt)}).<br>Total mensuel : ${eur(C.totalFixes(S, cpt === 'tous' ? null : cpt))}, soit ${Math.round(C.totalFixes(S) / S.settings.salaireBase * 100)} % du salaire de base.`;
-    } else if (cat === 'epar' || cat === 'impr') {
+      const cats = {}, CC = ['var(--c1)', 'var(--c2)', 'var(--c3)', 'var(--c4)', 'var(--c5)', 'var(--warn)', 'var(--ok)', 'var(--bad)', 'var(--tx3)'];
+      hz.buckets.forEach((b, i) => { for (let x = b[0] < C.today() ? C.today() : b[0]; x <= b[1]; x = C.addDays(x, 1)) C.echeances(S, x).filter(e => cpt === 'tous' || e.compte === cpt).forEach(e => { (cats[e.cat] = cats[e.cat] || hz.buckets.map(() => 0))[i] += e.montant; }); });
+      const series = Object.keys(cats).sort((a, b) => C.CATS.indexOf(a) - C.CATS.indexOf(b)).map(k => ({ name: k, data: cats[k].map(v => Math.round(v)), color: CC[C.CATS.indexOf(k) % CC.length] }));
+      const d = hz.buckets.map((_, i) => Object.values(cats).reduce((a, c) => a + c[i], 0));
+      chart = series.length ? barChart(hz.buckets.map(b => b[2]), series) : '<p class="small muted">Aucun prélèvement sur la période.</p>';
+      resume = `${eur(d.reduce((a, b) => a + b, 0))} de prélèvements fixes à venir sur la période (${cpt === 'tous' ? 'tous comptes' : court(cpt)}).<br>Total mensuel : ${eur(C.totalFixes(S, cpt === 'tous' ? null : cpt))}, soit ${Math.round(C.totalFixes(S) / S.settings.salaireBase * 100)} % du salaire de base. Charges annuelles : ${eur(C.moyenneAnnuelles(S))}/mois en moyenne, comptées dans leur mois.`;
+    } else if (cat === 'epar') {
+      const m = C.virementLivretA(S); let cum = S.soldes.livA ? S.soldes.livA.montant : 0;
+      const d = hz.buckets.map(b => { for (let x = b[0]; x <= b[1]; x = C.addDays(x, 1)) if (x.slice(8) === '01' && x > C.today()) cum += m; return Math.round(cum); });
+      chart = lineChart(hz.buckets.map(b => b[2]), [{ name: 'Livret A', data: d, color: 'var(--ok)' }]);
+      resume = `Livret A : ${eur(S.soldes.livA ? S.soldes.livA.montant : 0)} aujourd'hui + ${eur(m)} versés chaque 1er du mois (épargne + imprévus) → <b class="v-vert">${eur(d[d.length - 1])}</b> en fin de période. Projection : corrige le solde dans Réglages si tu fais un retrait.`;
+    } else if (cat === 'impr') {
       const m = C.budgetMois(S, cat); let cum = 0;
       const d = hz.buckets.map(b => { for (let x = b[0]; x <= b[1]; x = C.addDays(x, 1)) if (x.slice(8) === '01' && x > C.today()) cum += m; return Math.round(cum); });
       chart = lineChart(hz.buckets.map(b => b[2]), [{ name: cat === 'epar' ? 'Épargne cumulée' : 'Cagnotte imprévus', data: d, color: 'var(--ok)' }]);
@@ -750,7 +836,7 @@ svg text{fill:var(--tx3);font-size:10px}
     }
     const ev = C.projection(S, 'bp', C.addDays(C.today(), 21)).flatMap(p => p.ev.map(e => [p.d, ...e])).filter(e => cpt === 'tous' || e[3] === cpt).slice(0, 8);
     return `<div class="seg">${[['tous', 'Tous'], ['bp', 'Banque Pop'], ['rev', 'Revolut']].map(([k, l]) => `<button data-a="pcompte" data-v="${k}" class="${cpt === k ? 'on' : ''}">${l}</button>`).join('')}</div>
-      <div class="chips">${[['global', 'Vue globale'], ['fixe', 'Charges fixes'], ['epar', 'Épargne'], ['nour', 'Nourriture'], ['plai', 'Plaisirs'], ['tran', 'Transport'], ['impr', 'Imprévus']].map(([k, l]) => `<button class="chip ${cat === k ? 'on' : ''}" data-a="pcat" data-v="${k}">${l}</button>`).join('')}</div>
+      <div class="chips">${[['global', 'Vue globale'], ['cumul', 'Cumul'], ['fixe', 'Charges fixes'], ['epar', 'Épargne'], ['nour', 'Nourriture'], ['plai', 'Plaisirs'], ['tran', 'Transport'], ['impr', 'Imprévus']].map(([k, l]) => `<button class="chip ${cat === k ? 'on' : ''}" data-a="pcat" data-v="${k}">${l}</button>`).join('')}</div>
       <div class="seg">${[['j', 'Jour'], ['s', 'Semaine'], ['1m', '1 mois'], ['3m', '3 mois'], ['6m', '6 mois'], ['12m', '12 mois']].map(([k, l]) => `<button data-a="phz" data-v="${k}" class="${U.pHz === k ? 'on' : ''}">${l}</button>`).join('')}</div>
       <div class="card">${chart}<p class="small muted" style="margin:8px 0 0">${resume}</p></div>
       <div class="card" id="achat">${vAchat()}</div>
@@ -787,17 +873,26 @@ svg text{fill:var(--tx3);font-size:10px}
       ${S.enviesAbandonnees ? `<div class="card small">Envies abandonnées : <b class="v-vert">${eur(S.enviesAbandonnees)} économisés</b></div>` : ''}
 `;
   }
+  const moisTxt = a => { if (!a || !a.length) return ''; const s = [...a].sort((x, y) => x - y); const cont = s.every((v, i) => !i || v === s[i - 1] + 1); return cont && s.length > 2 ? s[0] + '-' + s[s.length - 1] : s.join(','); };
+  const moisParse = v => { v = String(v || '').trim(); if (!v) return null; const out = []; v.split(/[,; ]+/).forEach(p => { const m = p.match(/^(\d+)-(\d+)$/); if (m) { for (let i = +m[1]; i <= +m[2]; i++) out.push(i); } else if (+p) out.push(+p); }); return [...new Set(out.filter(x => x >= 1 && x <= 12))]; };
   function vReglages() {
     const st = S.settings, tot = ENVS().reduce((a, e) => a + Number(e.pct), 0), sv = S.derniereSauvegarde;
     const svj = sv ? C.diffDays(sv.slice(0, 10), C.today()) : null;
     const R = (k, titre, resume, body, open) => `<details class="card" ${U.rOpen[k] != null ? (U.rOpen[k] ? 'open' : '') : (open ? 'open' : '')} data-t="r:${k}"><summary class="row" style="list-style:none"><span>${titre}</span><span class="tiny">${resume} ›</span></summary><div style="margin-top:8px">${body}</div></details>`;
-    const fixeRow = (f, i) => `<details class="op" ${U.rOpen['fx' + f.id] ? 'open' : ''} data-t="r:fx${f.id}"><summary class="row small" style="list-style:none"><span>${h(f.libelle)}</span><span>${eur(f.montant)}${f.cible != null && f.cible !== '' ? ' → <b>' + eur(Number(f.cible)) + '</b>' : ''} · le ${f.jour}</span></summary>
+    const fixeRow = (f, i) => `<details class="op" ${U.rOpen['fx' + f.id] ? 'open' : ''} data-t="r:fx${f.id}"><summary class="row small" style="list-style:none"><span>${h(f.libelle)}</span><span>${eur(f.montant)}${f.cible != null && f.cible !== '' ? ' → <b>' + eur(Number(f.cible)) + '</b>' : ''} · le ${f.jour} · ${court(f.compte)}${f.moisActifs && f.moisActifs.length ? ' · ' + moisTxt(f.moisActifs) : ''}</span></summary>
       <div style="margin-top:6px"><label class="f">Libellé</label><input data-fx="${i}" data-k="libelle" value="${h(f.libelle)}">
       <div class="grid2"><div><label class="f">Montant actuel (€)</label><input type="number" step="0.01" data-fx="${i}" data-k="montant" value="${f.montant}"></div><div><label class="f">Montant cible (€)</label><input type="number" step="0.01" data-fx="${i}" data-k="cible" value="${f.cible != null ? f.cible : ''}" placeholder="inchangé"></div></div>
       <div class="grid2"><div><label class="f">Jour du mois</label><input type="number" min="1" max="31" data-fx="${i}" data-k="jour" value="${f.jour}"></div><div><label class="f">Compte</label><select data-fx="${i}" data-k="compte">${['bp', 'rev'].map(c => `<option value="${c}" ${f.compte === c ? 'selected' : ''}>${court(c)}</option>`).join('')}</select></div></div>
+      <div class="grid2"><div><label class="f">Catégorie</label><select data-fx="${i}" data-k="cat">${C.CATS.map(c => `<option ${((f.cat || 'Autre') === c) ? 'selected' : ''}>${c}</option>`).join('')}</select></div><div><label class="f">Mois actifs (vide = tous)</label><input data-fx="${i}" data-k="moisActifs" value="${h(moisTxt(f.moisActifs))}" placeholder="ex. 1-10"></div></div>
       <label class="f">Mot du relevé (ex. NETFLIX, plusieurs séparés par |)</label><input data-fx="${i}" data-k="motif" value="${h(f.motif)}">
       <button style="margin-top:8px;color:var(--bad)" data-a="fx-del" data-v="${i}">Supprimer cette charge</button></div></details>`;
-    const fixesBloc = c => { const l = st.fixes.map((f, i) => [f, i]).filter(([f]) => f.compte === c); return `<details class="card" style="margin:6px 0" ${U.rOpen['fx-' + c] ? 'open' : ''} data-t="r:fx-${c}"><summary class="row" style="list-style:none"><b class="small">${court(c)} · ${l.length} charges</b><span class="small">${eur(C.totalFixes(S, c))}${c === 'bp' && C.fixesBP(S, true) !== C.fixesBP(S, false) ? ' → ' + eur(C.fixesBP(S, true)) : ''} ›</span></summary>${l.map(([f, i]) => fixeRow(f, i)).join('')}</details>`; };
+    const fixesBloc = cat => { const l = st.fixes.map((f, i) => [f, i]).filter(([f]) => (f.cat || 'Autre') === cat); if (!l.length) return ''; const tot = l.reduce((a, [f]) => a + f.montant, 0); return `<details class="card" style="margin:6px 0" ${U.rOpen['fx-' + cat] ? 'open' : ''} data-t="r:fx-${cat}"><summary class="row" style="list-style:none"><b class="small">${h(cat)} · ${l.length}</b><span class="small">${eur(tot)} ›</span></summary>${l.map(([f, i]) => fixeRow(f, i)).join('')}</details>`; };
+    const anRow = (a, i) => `<details class="op" ${U.rOpen['an' + a.id] ? 'open' : ''} data-t="r:an${a.id}"><summary class="row small" style="list-style:none"><span>${h(a.libelle)}</span><span>${eur(a.montant)} · ${(a.mois || []).map(m => C.MOIS_C[m - 1]).join(' + ')}${a.freq === 'bisannuel' ? ' (1 an / 2)' : ''}</span></summary>
+      <div style="margin-top:6px"><label class="f">Libellé</label><input data-an="${i}" data-k="libelle" value="${h(a.libelle)}">
+      <div class="grid2"><div><label class="f">Montant (€)</label><input type="number" step="0.01" data-an="${i}" data-k="montant" value="${a.montant}"></div><div><label class="f">Fréquence</label><select data-an="${i}" data-k="freq">${Object.entries(C.FREQ).map(([k, l]) => `<option value="${k}" ${a.freq === k ? 'selected' : ''}>${l}</option>`).join('')}</select></div></div>
+      <div class="grid2"><div><label class="f">Mois (ex. 8 ou 6,9)</label><input data-an="${i}" data-k="mois" value="${(a.mois || []).join(',')}"></div><div><label class="f">Jour</label><input type="number" min="1" max="31" data-an="${i}" data-k="jour" value="${a.jour || 15}"></div></div>
+      <div class="grid2"><div><label class="f">Catégorie</label><select data-an="${i}" data-k="cat">${C.CATS.map(c => `<option ${((a.cat || 'Autre') === c) ? 'selected' : ''}>${c}</option>`).join('')}</select></div><div>${a.freq === 'bisannuel' ? `<label class="f">Prochaine année</label><input type="number" data-an="${i}" data-k="anneeDepart" value="${a.anneeDepart || new Date().getFullYear()}">` : ''}</div></div>
+      <button style="margin-top:8px;color:var(--bad)" data-a="an-del" data-v="${i}">Supprimer</button></div></details>`;
     const GR = [...ENVS().map(e => [e.id, e.nom]), ['fixe', 'Charge fixe'], ['interne', 'Transfert interne'], ['revenu', 'Revenu']];
     const regles = GR.map(([id, nom]) => { const l = st.regles.map((r, i) => [r, i]).filter(([r]) => r.env === id); return `<details class="card" style="margin:6px 0" ${U.rOpen['rg-' + id] ? 'open' : ''} data-t="r:rg-${id}"><summary class="row" style="list-style:none"><b class="small">${h(nom)}</b><span class="tiny">${l.length} mot${l.length > 1 ? 's' : ''}-clé${l.length > 1 ? 's' : ''} ›</span></summary>
       <div class="chips" style="margin-top:8px">${l.map(([r, i]) => `<span class="chip" style="cursor:default">${h(r.motif)} <a href="#" data-a="rg-del" data-v="${i}" aria-label="Supprimer ${h(r.motif)}" style="color:var(--tx3);text-decoration:none;margin-left:4px">✕</a></span>`).join('') || '<span class="tiny">Aucun mot-clé.</span>'}</div>
@@ -815,8 +910,13 @@ svg text{fill:var(--tx3);font-size:10px}
         <p class="small ${tot === 100 ? 'v-vert' : 'v-rouge'}">Total : ${tot} %${tot === 100 ? '' : ' (doit faire 100 %)'}</p>
         <div class="grid2"><div><label class="f">Seuil « très juste » (€)</label><input type="number" data-s="seuilJuste" value="${st.seuilJuste}"></div><div><label class="f">Virement hebdo par défaut (€)</label><input type="number" data-s="virementMontant" value="${st.virementMontant}"></div></div>
         <p class="tiny">Le lundi. Le Bilan hebdo peut appliquer un autre montant à une semaine précise.</p>`)}
-      ${R('sol', 'Soldes de départ', 'BP · Revolut', `${['bp', 'rev'].map(k => `<div class="row small" style="margin:6px 0"><span style="flex:1">${h(nomCompte(k))}<br><span class="tiny">${S.soldes[k] ? h(S.soldes[k].source || '') : ''}</span></span><input type="number" step="0.01" style="width:110px" data-solde="${k}" value="${S.soldes[k] ? S.soldes[k].montant : 0}"></div>`).join('')}<p class="tiny">Mis à jour à chaque import. Corrige ici si besoin.</p>`)}
-      ${R('fix', 'Charges fixes', st.fixes.length + ' · ' + eur(C.totalFixes(S)), `${fixesBloc('bp')}${fixesBloc('rev')}<button style="margin-top:6px" data-a="fx-add">＋ Ajouter une charge</button><p class="tiny">Le montant cible sert à la case « Résiliations faites » du simulateur.</p>`)}
+      ${R('sol', 'Soldes de départ', 'BP · Revolut · Livret A', `${['bp', 'rev', 'livA'].map(k => `<div class="row small" style="margin:6px 0"><span style="flex:1">${h(nomCompte(k))}<br><span class="tiny">${S.soldes[k] ? h(S.soldes[k].source || '') : ''}</span></span><input type="number" step="0.01" style="width:110px" data-solde="${k}" value="${S.soldes[k] ? S.soldes[k].montant : 0}"></div>`).join('')}<p class="tiny">Mis à jour à chaque import. Corrige ici si besoin.</p>`)}
+      ${R('fix', 'Charges fixes', st.fixes.length + ' · ' + eur(C.totalFixes(S)), `<details class="small" style="margin:0 0 8px;background:var(--neu);border-radius:8px;padding:6px 10px"><summary style="font-weight:500;color:var(--acc)">Comment ça marche ?</summary><div class="muted" style="margin-top:4px">Les charges prélevées chaque mois, rangées par catégorie. Touche une charge pour la modifier. <b>Montant cible</b> : le montant après résiliation ou renégociation (utilisé par « Résiliations faites » et par le Cumul). <b>Mois actifs</b> : pour une charge qui ne tombe pas tous les mois (ex. taxe foncière mensualisée : 1-10). <b>Mot du relevé</b> : permet à l'import de reconnaître la charge.</div></details>${C.CATS.map(fixesBloc).join('')}<div class="grid2" style="margin-top:6px"><button data-a="fx-add">＋ Ajouter une charge</button><button data-a="import-charges">⬆ Importer des charges</button></div>`)}
+      ${R('ann', 'Charges annuelles', (st.annuelles || []).length + ' · ' + eur(C.moyenneAnnuelles(S)) + '/mois', `<details class="small" style="margin:0 0 8px;background:var(--neu);border-radius:8px;padding:6px 10px"><summary style="font-weight:500;color:var(--acc)">Comment ça marche ?</summary><div class="muted" style="margin-top:4px">Les dépenses qui ne tombent pas chaque mois (assurance habitation, eau, impôts…). Chacune est comptée <b>dans son mois</b> dans les prévisions et le Cumul, et en <b>moyenne mensuelle</b> dans le simulateur « Mois type ». Pour « Tous les 2 ans », indique la prochaine année où elle tombe.</div></details>${(st.annuelles || []).map(anRow).join('') || '<p class="small muted">Aucune charge annuelle.</p>'}<button style="margin-top:6px" data-a="an-add">＋ Ajouter une charge annuelle</button>`)}
+      ${R('typ', 'Types de mois', eur(st.typesMois.serre) + ' · ' + eur(st.typesMois.normal) + ' · ' + eur(st.typesMois.confortable), `<details class="small" style="margin:0 0 8px;background:var(--neu);border-radius:8px;padding:6px 10px"><summary style="font-weight:500;color:var(--acc)">Comment ça marche ?</summary><div class="muted" style="margin-top:4px">Chaque mois est classé automatiquement selon son résultat au budget normal : <b>serré</b> s'il fait baisser la BP de plus que le seuil, <b>confortable</b> s'il la fait monter de plus que le seuil, sinon <b>normal</b>. Le budget par jour du mois suit son type : c'est lui qui préremplit le Bilan hebdo. Pour forcer un mois, touche sa pastille dans Prévision → Cumul.</div></details>
+        ${[['serre', 'Mois serré'], ['normal', 'Mois normal'], ['confortable', 'Mois confortable']].map(([k, l]) => `<div class="row small" style="margin:6px 0"><span style="flex:1">${l}</span><input type="number" step="0.5" min="0" style="width:90px" data-tm="${k}" value="${st.typesMois[k]}"><span style="width:44px">€/jour</span></div>`).join('')}
+        <div class="row small" style="margin:6px 0"><span style="flex:1">Seuil (résultat du mois)</span><input type="number" step="10" min="0" style="width:90px" data-s="seuilType" value="${st.seuilType}"><span style="width:44px">€</span></div>
+        ${Object.keys(st.moisForces || {}).length ? `<p class="tiny">Mois forcés : ${Object.entries(st.moisForces).map(([ym, ty]) => C.MOIS_C[Number(ym.slice(5)) - 1] + ' ' + ym.slice(2, 4) + ' = ' + C.TYPES[ty].toLowerCase()).join(', ')} · <a href="#" data-a="mf-reset" style="color:var(--acc)">tout remettre en auto</a></p>` : ''}`)}
       ${R('rg', 'Règles de tri', st.regles.length + ' mots-clés', regles + '<p class="tiny">Une règle se crée aussi quand tu classes une opération dans Dépenses.</p>')}
       ${R('aide', 'Aide', 'mode d\'emploi', `<ol class="small muted" style="padding-left:18px;margin:0"><li>Chaque lundi, ouvre le <b>Bilan hebdo</b> depuis l'Accueil.</li><li>Importe tes relevés Banque Pop (CSV ou OFX) et Revolut (CSV), chacun avec son bouton.</li><li>Classe ou commente les dépenses non justifiées.</li><li>Vérifie les charges restantes, puis règle ton budget par jour et applique le virement de la semaine.</li><li>Avant un achat : « Je peux acheter ? ». Pense à sauvegarder sur ton Drive.</li></ol>`)}
       ${R('ver', 'Historique des versions', 'v' + C.VERSION, C.VERSIONS.slice().reverse().map(v => `<div class="op small"><div class="row"><b>v${v.v}</b><span class="tiny">${v.date}</span></div><div class="muted">${h(v.notes)}</div></div>`).join(''))}
@@ -923,8 +1023,15 @@ svg text{fill:var(--tx3);font-size:10px}
     'sim-appdef': () => { const m = C.simMois(S, U.sim); S.settings.virementMontant = Math.round(m.vir * 100) / 100; S.settings.budgetJour = U.sim.bj; commit(); toast('Virement hebdo par défaut : ' + eur(m.vir)); },
     'sim-ev': () => { const m = C.simMois(S, U.sim); C.bilanSemaine(S).ev = Math.max(0, Math.round(m.et)); U.sim.mode = 'paie'; commit(); },
     'rg-add': v => { const i = document.querySelector(`[data-rgadd="${v}"]`), m = C.norm(i && i.value); if (!m) return; S.settings.regles = S.settings.regles.filter(r => r.motif !== m); S.settings.regles.push({ motif: m, env: v }); S.ops.forEach(x => { if (x.env == null && C.regleMatch(m, x.libelle)) x.env = v; }); commit(); },
+    mtype: v => { const mf = S.settings.moisForces || (S.settings.moisForces = {}), seq = [undefined, 'serre', 'normal', 'confortable']; const n = seq[(seq.indexOf(mf[v]) + 1) % seq.length]; if (n) mf[v] = n; else delete mf[v]; commit(); },
+    cumopen: v => { U.cumOpen = U.cumOpen === v ? null : v; render(); },
+    'cum-save': () => { S.settings.typesMois.normal = U.cumBj; U.cumBj = null; commit(); toast('Budget mois normal enregistré'); },
+    'mf-reset': () => { S.settings.moisForces = {}; commit(); },
+    'import-charges': () => pick('.json,application/json', txt => { try { const d = JSON.parse(txt); if (d.type !== 'suivi-comptes-charges') throw 0; const r = C.importerCharges(S, d); commit(); toast(`Charges importées : ${r.fixesAjout} ajoutée(s), ${r.fixesMaj} mise(s) à jour, ${r.annuelles} annuelle(s)`); } catch (e) { toast('Ce fichier n\'est pas un fichier de charges'); } }),
+    'an-add': () => { (S.settings.annuelles = S.settings.annuelles || []).push({ id: C.uid(), libelle: 'Nouvelle charge annuelle', montant: 0, freq: 'annuel', mois: [1], jour: 15, cat: 'Autre', compte: 'bp' }); commit(); },
+    'an-del': v => { S.settings.annuelles.splice(Number(v), 1); commit(); },
     'fx-del': v => { S.settings.fixes.splice(Number(v), 1); commit(); },
-    'fx-add': () => { S.settings.fixes.push({ id: C.uid(), libelle: 'Nouvelle charge', montant: 0, jour: 1, compte: 'bp', motif: '' }); commit(); },
+    'fx-add': () => { S.settings.fixes.push({ id: C.uid(), libelle: 'Nouvelle charge', montant: 0, jour: 1, compte: 'bp', cat: 'Autre', motif: '' }); commit(); },
     'rg-del': v => { S.settings.regles.splice(Number(v), 1); commit(); },
     claude: () => toast('Analyse Claude : prévue pour la version 1.1'),
     reset: () => { if (U.confirm !== 'reset') { U.confirm = 'reset'; return render(); } S = C.defaultState(); U.confirm = null; commit(); toast('Données effacées'); }
@@ -944,6 +1051,10 @@ svg text{fill:var(--tx3);font-size:10px}
     if (d.s) { S.settings[d.s] = Number(el.value); return commit(); }
     if (d.env !== undefined) { S.settings.enveloppes[Number(d.env)].pct = Number(el.value); return commit(); }
     if (d.solde) { S.soldes[d.solde] = { montant: Number(el.value), date: C.today(), source: 'Saisie manuelle' }; return commit(); }
+    if (d.fx !== undefined && d.k === 'moisActifs') { S.settings.fixes[Number(d.fx)].moisActifs = moisParse(el.value); return commit(); }
+    if (d.an !== undefined) { const a = S.settings.annuelles[Number(d.an)]; a[d.k] = d.k === 'mois' ? (moisParse(el.value) || []) : ['montant', 'jour', 'anneeDepart'].includes(d.k) ? Number(el.value) : el.value; return commit(); }
+    if (d.cum === 'bj') { const y = window.scrollY; render(); window.scrollTo(0, y); return; }
+    if (d.tm) { S.settings.typesMois[d.tm] = Number(el.value) || 0; return commit(); }
     if (d.fx !== undefined) { const f = S.settings.fixes[Number(d.fx)]; f[d.k] = d.k === 'cible' ? (el.value === '' ? null : Number(el.value)) : ['montant', 'jour'].includes(d.k) ? Number(el.value) : el.value; return commit(); }
     if (d.just) { const o = S.ops.find(x => x.id === d.just); o.justifie = el.checked ? C.today() : null; if (!el.checked) { o.commentaire = ''; C.bilanSemaine(S).ana = false; } return commit(); }
     if (d.sd) { S.settings[d.sd] = el.value || null; return commit(); }
@@ -951,7 +1062,7 @@ svg text{fill:var(--tx3);font-size:10px}
     if (d.sim && d.sim !== 'bj') { if (d.sim === 'ev') C.bilanSemaine(S).ev = Number(el.value) || 0; else U.sim[d.sim] = d.sim === 'resil' ? el.checked : Number(el.value) || 0; save(); const o = $('#sim-out'); if (o) o.innerHTML = simOut(U.sim); return; }
   });
   document.addEventListener('click', e => { if (e.target.id === 'sheet') { U.sheet = null; render(); } });
-  document.addEventListener('input', e => { const d = e.target.dataset; if (d.sim === 'bj') { U.sim.bj = Number(e.target.value); const b = $('#s-bj'); if (b) b.textContent = eur(U.sim.bj); const o = $('#sim-out'); if (o) o.innerHTML = simOut(U.sim); } });
+  document.addEventListener('input', e => { const d = e.target.dataset; if (d.cum === 'bj') { U.cumBj = Number(e.target.value); const b = $('#cum-bj'); if (b) b.textContent = eur(U.cumBj); return; } if (d.sim === 'bj') { U.sim.bj = Number(e.target.value); const b = $('#s-bj'); if (b) b.textContent = eur(U.sim.bj); const o = $('#sim-out'); if (o) o.innerHTML = simOut(U.sim); } });
   document.addEventListener('toggle', e => { const t = e.target.dataset && e.target.dataset.t; if (!t) return; const o = e.target.open; if (t === 'calOpen') U.calOpen = o; else if (t.startsWith('h:')) U.hOpen[t.slice(2)] = o; else if (t.startsWith('r:')) U.rOpen[t.slice(2)] = o; }, true);
 
   render();
