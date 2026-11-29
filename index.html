@@ -72,10 +72,11 @@ svg text{fill:var(--tx3);font-size:10px}
 (function (root) {
   'use strict';
   const C = {};
-  C.VERSION = '1.2';
+  C.VERSION = '1.2.1';
   C.VERSIONS = [
     { v: '1.0', date: '29/11/2026', notes: "Première version : Accueil, Dépenses, Prévision, Bilan, Réglages · import CSV Revolut et OFX/CSV Banque Pop · comparaison saisies / relevé · export Excel · sauvegarde Drive · liste d'envies 48 h." },
     { v: '1.0.1', date: '29/11/2026', notes: 'Deux boutons d\'import séparés : relevé Banque Populaire et relevé Revolut, avec message clair si le fichier ne correspond pas à la banque choisie.' },
+    { v: '1.2.1', date: '29/11/2026', notes: "Accueil : « Budget restant » au centre du camembert, « Solde Banque Pop » et « Solde Revolut » en dessous · date de début du suivi (Réglages → Budget) : les dépenses antérieures restent dans l'historique mais ne comptent plus dans les budgets." },
     { v: '1.2', date: '29/11/2026', notes: "Bilan hebdo du lundi (imports, analyse de la semaine, charges restantes, prévision avec simulateur et virement appliqué) · Accueil simplifié avec camembert Mois / Semaine / Jour · Réglages repliables, charges fixes avec montant cible, règles de tri regroupées par enveloppe · Livret A et réserve masqués." }
   ];
 
@@ -130,7 +131,7 @@ svg text{fill:var(--tx3);font-size:10px}
         ['INTERMARCHE', 'nour'], ['MONOPRIX', 'nour'], ['FRANPRIX', 'nour'], ['PICARD', 'nour'], ['BOULANGERIE', 'nour'], ['GRAND FRAIS', 'nour'],
         ['TOTAL ACCESS', 'tran'], ['ESSO', 'tran'], ['SHELL', 'tran'], ['STATION', 'tran'], ['PEAGE', 'tran'], ['SANEF', 'tran'], ['APRR', 'tran']
       ].map(r => ({ motif: r[0], env: r[1] })),
-      api: { credit: 0, limiteSemaine: 0.5 }, fixesCamembert: true, budgetJour: 15
+      api: { credit: 0, limiteSemaine: 0.5 }, fixesCamembert: true, budgetJour: 15, debutSuivi: null
     },
     soldes: {
       bp: { montant: 0, date: '2026-01-01', source: 'à renseigner' }, rev: { montant: 0, date: '2026-01-01', source: 'à renseigner' },
@@ -153,7 +154,8 @@ svg text{fill:var(--tx3);font-size:10px}
 
   /* Opérations comptées dans les dépenses (évite le double comptage saisie + relevé) */
   C.compte = op => !op.rapproche && !op.supprime;
-  C.depenses = (S, from, to, envs) => S.ops.filter(o => C.compte(o) && o.montant < 0 && o.date >= from && o.date <= to && (!envs || envs.includes(o.env)) && o.date <= C.today());
+  C.debut = S => S.settings.debutSuivi || '0000-00-00';
+  C.depenses = (S, from, to, envs) => S.ops.filter(o => C.compte(o) && o.montant < 0 && o.date >= from && o.date >= C.debut(S) && o.date <= to && (!envs || envs.includes(o.env)) && o.date <= C.today());
   C.somme = arr => arr.reduce((a, o) => a + o.montant, 0);
   C.depense = (S, envId, from, to) => -C.somme(C.depenses(S, from, to, [envId]));
 
@@ -183,6 +185,7 @@ svg text{fill:var(--tx3);font-size:10px}
   C.etatJour = (S, d) => {
     const prevues = S.ops.some(o => o.date === d && !o.supprime && d > C.today());
     if (d > C.today()) return prevues ? 'prevu' : '';
+    if (d < C.debut(S)) return '';
     const dep = C.ENV_JOUR.reduce((a, id) => a + C.depense(S, id, d, d), 0);
     if (!dep) return d >= (S.ops.length ? S.ops.reduce((m, o) => o.date < m ? o.date : m, '9999') : '9999') ? 'vert' : '';
     const droit = C.ENV_JOUR.reduce((a, id) => a + C.budgetJour(S, id, d), 0);
@@ -560,10 +563,10 @@ svg text{fill:var(--tx3);font-size:10px}
       <div class="seg" style="margin-top:0">${[['m', 'Mois'], ['s', 'Semaine'], ['j', 'Jour']].map(([k, l]) => `<button data-a="donut" data-v="${k}" class="${U.donutP === k ? 'on' : ''}">${l}</button>`).join('')}</div>
       <div style="position:relative;width:210px;height:210px;margin:8px auto 4px">${donutSVG(d)}
         <div style="position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center">
-        <div style="max-width:124px"><div class="tiny" style="color:var(--tx2)">Disponible</div><div class="${d.dispo < 0 ? 'v-rouge' : ''}" style="font-size:22px;font-weight:600;letter-spacing:-.5px">${eur(d.dispo)}</div><div class="tiny">sur ${eur(d.budgetEnv)}<br>${lib}</div></div></div></div>
+        <div style="max-width:124px"><div class="tiny" style="color:var(--tx2)">Budget restant</div><div class="${d.dispo < 0 ? 'v-rouge' : ''}" style="font-size:22px;font-weight:600;letter-spacing:-.5px">${eur(d.dispo)}</div><div class="tiny">sur ${eur(d.budgetEnv)}<br>${lib}</div></div></div></div>
       ${d.parts.map(p => `<div class="row small" style="padding:3px 0"><span><i style="display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:6px;background:${COL[p.id]}"></i>${h(p.nom)}</span><span class="${p.env && p.dep > p.budget ? 'v-rouge' : ''}">${p.env ? eur(p.dep) + ' / ' : ''}${eur(p.budget)}</span></div>`).join('')}
     </div>
-    <div class="grid2"><div class="card" style="margin:0"><div class="tiny">Banque Pop</div><div style="font-size:19px;font-weight:600" class="${bp < 0 ? 'v-rouge' : ''}">${eur(bp)}</div></div><div class="card" style="margin:0"><div class="tiny">Revolut</div><div style="font-size:19px;font-weight:600" class="${rev < 0 ? 'v-rouge' : ''}">${eur(rev)}</div></div></div>
+    <div class="grid2"><div class="card" style="margin:0"><div class="tiny">Solde Banque Pop</div><div style="font-size:19px;font-weight:600" class="${bp < 0 ? 'v-rouge' : ''}">${eur(bp)}</div></div><div class="card" style="margin:0"><div class="tiny">Solde Revolut</div><div style="font-size:19px;font-weight:600" class="${rev < 0 ? 'v-rouge' : ''}">${eur(rev)}</div></div></div>
     <div class="grid2" style="margin-top:8px"><button data-a="ajout">＋ Dépense</button><button data-a="tab" data-v="prevision" data-x="achat">🛒 Je peux acheter ?</button></div>
     ${sv === null || sv > 7 ? `<div class="verdict b-orange small">${sv === null ? 'Aucune sauvegarde encore faite.' : 'Dernière sauvegarde il y a ' + sv + ' jours.'} <a href="#" data-a="tab" data-v="reglages" style="color:inherit">Sauvegarder</a></div>` : ''}
     <details class="card" ${U.calOpen ? 'open' : ''} data-t="calOpen"><summary>Calendrier</summary>${vCal()}</details>`;
@@ -758,7 +761,7 @@ svg text{fill:var(--tx3);font-size:10px}
   function vBilan() {
     const t = C.today(), sem = U.bil === 'semaine', from = sem ? C.weekStart(t) : C.monthStart(t), to = sem ? C.addDays(from, 6) : C.monthEnd(t);
     const j = C.ENV_JOUR.map(id => [id, C.jauge(S, id, from, to)]);
-    const tops = {}; S.ops.filter(o => C.compte(o) && !o.supprime && o.montant < 0 && C.ENV_JOUR.includes(o.env) && o.date >= from && o.date <= to).forEach(o => { const k = C.norm(o.libelle).split(' ').slice(0, 2).join(' '); tops[k] = (tops[k] || 0) - o.montant; });
+    const tops = {}; S.ops.filter(o => C.compte(o) && !o.supprime && o.montant < 0 && C.ENV_JOUR.includes(o.env) && o.date >= from && o.date >= C.debut(S) && o.date <= to).forEach(o => { const k = C.norm(o.libelle).split(' ').slice(0, 2).join(' '); tops[k] = (tops[k] || 0) - o.montant; });
     const top = Object.entries(tops).sort((a, b) => b[1] - a[1]).slice(0, 6), maxT = top.length ? top[0][1] : 1;
     const cmp = S.comparaisons.slice(-8).reverse();
     return `<div class="seg">${[['semaine', 'Cette semaine'], ['mois', 'Ce mois']].map(([k, l]) => `<button data-a="bil" data-v="${k}" class="${U.bil === k ? 'on' : ''}">${l}</button>`).join('')}</div>
@@ -791,6 +794,7 @@ svg text{fill:var(--tx3);font-size:10px}
       ${R('app', 'Apparence', { auto: 'Auto', light: 'Clair', dark: 'Sombre' }[st.theme], `<div class="seg" style="margin:0">${[['auto', 'Auto'], ['light', 'Clair'], ['dark', 'Sombre']].map(([k, l]) => `<button data-a="theme" data-v="${k}" class="${st.theme === k ? 'on' : ''}">${l}</button>`).join('')}</div>
         <label class="small" style="display:flex;gap:8px;align-items:center;margin-top:10px"><input type="checkbox" data-set="fixesCamembert" style="width:auto" ${st.fixesCamembert !== false ? 'checked' : ''}> Charges fixes dans le camembert de l'Accueil (au prorata des jours)</label>`)}
       ${R('bud', 'Budget', eur(C.resteAVivre(S)) + ' à vivre', `<div class="grid2"><div><label class="f">Salaire de base (€)</label><input type="number" data-s="salaireBase" value="${st.salaireBase}"></div><div><label class="f">Jour du salaire</label><input type="number" min="1" max="31" data-s="jourSalaire" value="${st.jourSalaire}"></div></div>
+        <label class="f">Début du suivi du budget</label><input type="date" data-sd="debutSuivi" value="${st.debutSuivi || ''}"><p class="tiny" style="margin:4px 0 8px">Les dépenses d'avant cette date restent dans l'historique et l'Excel, mais ne comptent plus dans les budgets.</p>
         <p class="small muted">Charges fixes ${eur(C.totalFixes(S))} → reste à vivre <b>${eur(C.resteAVivre(S))}</b>/mois.</p>
         ${ENVS().map((e, i) => `<div class="row small" style="margin:6px 0"><span style="flex:1">${h(e.nom)}</span><input type="number" style="width:70px" data-env="${i}" value="${e.pct}"><span style="width:20px">%</span><span style="width:70px;text-align:right">${eur(C.budgetMois(S, e.id))}</span></div>`).join('')}
         <p class="small ${tot === 100 ? 'v-vert' : 'v-rouge'}">Total : ${tot} %${tot === 100 ? '' : ' (doit faire 100 %)'}</p>
@@ -925,6 +929,7 @@ svg text{fill:var(--tx3);font-size:10px}
     if (d.env !== undefined) { S.settings.enveloppes[Number(d.env)].pct = Number(el.value); return commit(); }
     if (d.solde) { S.soldes[d.solde] = { montant: Number(el.value), date: C.today(), source: 'Saisie manuelle' }; return commit(); }
     if (d.fx !== undefined) { const f = S.settings.fixes[Number(d.fx)]; f[d.k] = d.k === 'cible' ? (el.value === '' ? null : Number(el.value)) : ['montant', 'jour'].includes(d.k) ? Number(el.value) : el.value; return commit(); }
+    if (d.sd) { S.settings[d.sd] = el.value || null; return commit(); }
     if (d.set) { S.settings[d.set] = el.checked; return commit(); }
     if (d.sim && d.sim !== 'bj') { if (d.sim === 'ev') C.bilanSemaine(S).ev = Number(el.value) || 0; else U.sim[d.sim] = d.sim === 'resil' ? el.checked : Number(el.value) || 0; save(); const o = $('#sim-out'); if (o) o.innerHTML = simOut(U.sim); return; }
   });
