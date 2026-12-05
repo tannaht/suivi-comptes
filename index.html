@@ -72,10 +72,11 @@ svg text{fill:var(--tx3);font-size:10px}
 (function (root) {
   'use strict';
   const C = {};
-  C.VERSION = '1.4';
+  C.VERSION = '1.4.1';
   C.VERSIONS = [
     { v: '1.0', date: '29/11/2026', notes: "Première version : Accueil, Dépenses, Prévision, Bilan, Réglages · import CSV Revolut et OFX/CSV Banque Pop · comparaison saisies / relevé · export Excel · sauvegarde Drive · liste d'envies 48 h." },
     { v: '1.0.1', date: '29/11/2026', notes: 'Deux boutons d\'import séparés : relevé Banque Populaire et relevé Revolut, avec message clair si le fichier ne correspond pas à la banque choisie.' },
+    { v: '1.4.1', date: '05/12/2026', notes: "Scan de ticket retiré du formulaire (mis en pause : trop d'étapes pour le gain)." },
     { v: '1.4', date: '05/12/2026', notes: "Scanner un ticket de caisse : « Scanner du texte » de l'iPhone dans Ajouter une dépense ; l'appli repère le total, la date, l'enseigne et propose l'enveloppe. Gratuit et hors connexion." },
     { v: '1.3', date: '29/11/2026', notes: "Prévision « Cumul » sur 12 mois (report de la BP, Livret A cumulé, types de mois serré / normal / confortable calculés et modifiables) · charges annuelles et mois actifs (taxe foncière mensualisée) dans toutes les projections · catégories de charges · import d'un fichier privé de charges · budgets par type de mois dans les Réglages, avec mini mode d'emploi." },
     { v: '1.2.2', date: '29/11/2026', notes: "Bilan hebdo, analyse de la semaine : case à cocher par dépense pour la marquer justifiée (commentaire facultatif), liste « Justifiées » réversible, compteur, étape validée automatiquement quand tout est justifié, bouton « Tout justifier » · colonne « Justifiée » dans l'export Excel · correctif : un solde saisi à la main ne se voit plus retirer une seconde fois les paiements en attente." },
@@ -959,7 +960,7 @@ svg text{fill:var(--tx3);font-size:10px}
       ${r ? (r.total == null ? '<div class="verdict b-orange small">Total introuvable : saisis le montant à la main.</div>' : `<div class="verdict b-vert small"><b>Lu sur le ticket</b> · total ${fmt(r.total)} € (ligne « ${h(r.src)} »)${r.date ? ' · ' + C.fr(r.date) : ''}${r.env ? ' · ' + h(C.envNom(S, r.env)) : ''}</div>
         ${r.montants.length > 1 ? `<p class="tiny" style="margin:6px 0 4px">Pas le bon total ? Touche le bon montant :</p><div class="chips">${r.montants.map(v => `<button class="chip ${Number(f.montant) === v ? 'on' : ''}" data-a="f-mt" data-v="${v}">${fmt(v)}</button>`).join('')}</div>` : ''}`) : ''}
       <p class="tiny" style="margin:6px 0 0">Vérifie toujours avant d'enregistrer. Nécessite un iPhone XS ou plus récent.</p></details>`;
-    return `<div class="row"><b>${f.id ? 'Modifier' : 'Ajouter'} une dépense</b><button data-a="close">Fermer</button></div>${f.id ? '' : scan}
+    return `<div class="row"><b>${f.id ? 'Modifier' : 'Ajouter'} une dépense</b><button data-a="close">Fermer</button></div>
       <div class="grid2" style="margin-top:10px"><div><label class="f">Montant (€)</label><input type="number" inputmode="decimal" step="0.01" min="0" data-c="f-m" value="${h(f.montant)}" placeholder="25,00"></div><div><label class="f">Date</label><input type="date" data-c="f-d" value="${f.date}"></div></div>
       <label class="f">Libellé</label><input data-c="f-l" value="${h(f.libelle)}" placeholder="Coiffeur">
       <label class="f">Compte</label><div class="chips">${[['rev', 'Revolut'], ['bp', 'Banque Pop'], ['esp', 'Espèces']].map(([k, l]) => `<button class="chip ${f.compte === k ? 'on' : ''}" data-a="f-cpt" data-v="${k}">${l}</button>`).join('')}</div>
