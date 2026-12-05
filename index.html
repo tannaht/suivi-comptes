@@ -72,10 +72,11 @@ svg text{fill:var(--tx3);font-size:10px}
 (function (root) {
   'use strict';
   const C = {};
-  C.VERSION = '1.5';
+  C.VERSION = '1.6';
   C.VERSIONS = [
     { v: '1.0', date: '29/11/2026', notes: "Première version : Accueil, Dépenses, Prévision, Bilan, Réglages · import CSV Revolut et OFX/CSV Banque Pop · comparaison saisies / relevé · export Excel · sauvegarde Drive · liste d'envies 48 h." },
     { v: '1.0.1', date: '29/11/2026', notes: 'Deux boutons d\'import séparés : relevé Banque Populaire et relevé Revolut, avec message clair si le fichier ne correspond pas à la banque choisie.' },
+    { v: '1.6', date: '05/12/2026', notes: "Nouvelle enveloppe « Maison » (petits achats pour la maison : ménage, ampoules, déco…) suivie au jour le jour, 5 % pris sur Plaisirs, avec règles de tri (Action, Ikea, Castorama, Leroy Merlin…) · 7 nouvelles icônes de projets · historique des versions trié du plus récent au plus ancien." },
     { v: '1.5', date: '05/12/2026', notes: "Tableaux de dépenses (Dépenses → Tableaux) : un carnet par projet (travaux, Noël…), avec lots, lignes prévues, totaux et export Excel · catégorie « Projet » pour ranger une dépense dans un tableau depuis le Bilan hebdo, la liste ou le formulaire · ces dépenses sont hors enveloppes · carte Projets dans le Bilan." },
     { v: '1.4.1', date: '05/12/2026', notes: "Scan de ticket retiré du formulaire (mis en pause : trop d'étapes pour le gain)." },
     { v: '1.4', date: '05/12/2026', notes: "Scanner un ticket de caisse : « Scanner du texte » de l'iPhone dans Ajouter une dépense ; l'appli repère le total, la date, l'enseigne et propose l'enveloppe. Gratuit et hors connexion." },
@@ -108,7 +109,7 @@ svg text{fill:var(--tx3);font-size:10px}
   C.norm = s => (s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toUpperCase().replace(/\s+/g, ' ').trim();
 
   /* ---------- État par défaut (vierge : aucune donnée personnelle dans le code) ---------- */
-  C.ENV_JOUR = ['nour', 'plai', 'tran'];
+  C.ENV_JOUR = ['nour', 'plai', 'tran', 'mais'];
   C.defaultState = () => ({
     schema: 1,
     settings: {
@@ -116,8 +117,9 @@ svg text{fill:var(--tx3);font-size:10px}
       virementJour: 1, virementMontant: 0,
       enveloppes: [
         { id: 'nour', nom: 'Nourriture', pct: 40, mode: 'jour' },
-        { id: 'plai', nom: 'Plaisirs', pct: 25, mode: 'jour' },
+        { id: 'plai', nom: 'Plaisirs', pct: 20, mode: 'jour' },
         { id: 'tran', nom: 'Transport', pct: 15, mode: 'jour' },
+        { id: 'mais', nom: 'Maison', pct: 5, mode: 'jour' },
         { id: 'epar', nom: 'Épargne', pct: 10, mode: 'virement' },
         { id: 'impr', nom: 'Imprévus', pct: 10, mode: 'virement' }
       ],
@@ -133,6 +135,7 @@ svg text{fill:var(--tx3);font-size:10px}
         ['UBER EATS', 'plai'], ['DELIVEROO', 'plai'], ['SEPHORA', 'plai'], ['AMAZON', 'plai'], ['VINTED', 'plai'],
         ['APPLE', 'plai'], ['OPENAI', 'plai'], ['BOULANGER', 'plai'], ['FNAC', 'plai'], ['ZARA', 'plai'],
         ['CARREFOUR', 'nour'], ['LECLERC', 'nour'], ['AUCHAN', 'nour'], ['LIDL', 'nour'], ['ALDI', 'nour'],
+        ['ACTION', 'mais'], ['IKEA', 'mais'], ['CASTORAMA', 'mais'], ['LEROY MERLIN', 'mais'], ['BRICO', 'mais'], ['GIFI', 'mais'], ['MAISONS DU MONDE', 'mais'],
         ['INTERMARCHE', 'nour'], ['MONOPRIX', 'nour'], ['FRANPRIX', 'nour'], ['PICARD', 'nour'], ['BOULANGERIE', 'nour'], ['GRAND FRAIS', 'nour'],
         ['TOTAL ACCESS', 'tran'], ['ESSO', 'tran'], ['SHELL', 'tran'], ['STATION', 'tran'], ['PEAGE', 'tran'], ['SANEF', 'tran'], ['APRR', 'tran']
       ].map(r => ({ motif: r[0], env: r[1] })),
@@ -145,7 +148,9 @@ svg text{fill:var(--tx3);font-size:10px}
     ops: [], envies: [], comparaisons: [], derniereSauvegarde: null, enviesAbandonnees: 0, virementsSemaine: {}, bilans: {}, derniersImports: {}, tableaux: []
   });
 
-  C.migrate = s => { const d = C.defaultState(); if (!s || typeof s !== 'object') return d; for (const k in d) if (!(k in s)) s[k] = d[k]; for (const k in d.settings) if (!(k in s.settings)) s.settings[k] = d.settings[k]; return s; };
+  C.migrate = s => { const d = C.defaultState(); if (!s || typeof s !== 'object') return d; for (const k in d) if (!(k in s)) s[k] = d[k]; for (const k in d.settings) if (!(k in s.settings)) s.settings[k] = d.settings[k]; C.ajouterMaison(s); return s; };
+  C.MAISON_REGLES = ['ACTION', 'IKEA', 'CASTORAMA', 'LEROY MERLIN', 'BRICO', 'GIFI', 'MAISONS DU MONDE'];
+  C.ajouterMaison = s => { const E = s.settings.enveloppes || (s.settings.enveloppes = []); if (E.some(e => e.id === 'mais')) return; const p = E.find(e => e.id === 'plai'), x = p ? Math.min(5, p.pct) : 0; if (p) p.pct -= x; const i = E.findIndex(e => e.id === 'tran'); E.splice(i < 0 ? E.length : i + 1, 0, { id: 'mais', nom: 'Maison', pct: x, mode: 'jour' }); const R = s.settings.regles || (s.settings.regles = []); C.MAISON_REGLES.forEach(m => { if (!R.some(r => C.norm(Array.isArray(r) ? r[0] : r.motif) === m)) R.push(Array.isArray(R[0]) ? [m, 'mais'] : { motif: m, env: 'mais' }); }); };
 
   /* ---------- Budget ---------- */
   C.env = (S, id) => S.settings.enveloppes.find(e => e.id === id);
@@ -366,7 +371,7 @@ svg text{fill:var(--tx3);font-size:10px}
     if (dm) { const y = dm[3].length === 2 ? '20' + dm[3] : dm[3], mo = Number(dm[2]), d = Number(dm[1]); if (mo >= 1 && mo <= 12 && d >= 1 && d <= 31) date = y + '-' + String(mo).padStart(2, '0') + '-' + String(d).padStart(2, '0'); }
     const enseigne = (L.find(x => /[A-Za-zÀ-ÿ]{3}/.test(x) && !/\d{1,2}[\/.]\d{1,2}[\/.]\d{2}/.test(x) && !/^(BIENVENUE|TICKET|FACTURE|MERCI)/i.test(x)) || '').slice(0, 40);
     let env = null; const tout = U.join(' ');
-    for (const r of (S.settings.regles || [])) if (['nour', 'plai', 'tran'].includes(r.env) && C.regleMatch(r.motif, tout)) { env = r.env; break; }
+    for (const r of (S.settings.regles || [])) if (C.ENV_JOUR.includes(r.env) && C.regleMatch(r.motif, tout)) { env = r.env; break; }
     return { total, src, montants: montants.slice(0, 6), date, enseigne, env, lignes: L.length };
   };
 
@@ -633,7 +638,7 @@ svg text{fill:var(--tx3);font-size:10px}
     return `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img">${g}</svg>` + (series.length > 1 ? legend(series) : '');
   }
   const legend = series => `<div class="legend">${series.map(s => `<span><i style="background:${s.color}"></i>${h(s.name)}</span>`).join('')}</div>`;
-  const COL = { fixe: 'var(--c5)', nour: 'var(--c4)', plai: 'var(--c2)', tran: 'var(--c3)', epar: 'var(--ok)', impr: 'var(--ok)' };
+  const COL = { mais: 'var(--c1)', fixe: 'var(--c5)', nour: 'var(--c4)', plai: 'var(--c2)', tran: 'var(--c3)', epar: 'var(--ok)', impr: 'var(--ok)' };
 
   /* ---------- Vues ---------- */
   function donutSVG(d) {
@@ -762,17 +767,17 @@ svg text{fill:var(--tx3);font-size:10px}
     if (U.cal === 'mois') {
       const ms = C.monthStart(d), off = (C.parse(ms).getDay() + 6) % 7; titre = C.MOIS[C.parse(d).getMonth()] + ' ' + d.slice(0, 4);
       body = `<div class="cal">${hd}${'<div></div>'.repeat(off)}${Array.from({ length: C.dim(d) }, (_, i) => cell(ms.slice(0, 8) + String(i + 1).padStart(2, '0'))).join('')}</div>`;
-      const j = ['nour', 'plai', 'tran'].map(id => [id, C.jauge(S, id, ms, C.monthEnd(ms))]);
+      const j = C.ENV_JOUR.map(id => [id, C.jauge(S, id, ms, C.monthEnd(ms))]);
       body += `<div class="small" style="margin-top:8px">${j.map(([id, x]) => `<div class="row"><span>${C.envNom(S, id)}</span><span class="v-${x.etat}">${eur(x.dep)} / ${eur(x.budget)}</span></div>`).join('')}</div>`;
     } else if (U.cal === 'semaine') {
       const ws = C.weekStart(d); titre = 'Semaine du ' + C.fr(ws) + ' au ' + C.fr(C.addDays(ws, 6));
       body = `<div class="cal">${hd}${Array.from({ length: 7 }, (_, i) => cell(C.addDays(ws, i))).join('')}</div>`;
-      body += `<div class="small" style="margin-top:8px">${['nour', 'plai', 'tran'].map(id => { const x = C.jauge(S, id, ws, C.addDays(ws, 6)); return `<div class="row"><span>${C.envNom(S, id)}</span><span class="v-${x.etat}">${eur(x.dep)} / ${eur(x.budget)}</span></div>`; }).join('')}</div>`;
+      body += `<div class="small" style="margin-top:8px">${C.ENV_JOUR.map(id => { const x = C.jauge(S, id, ws, C.addDays(ws, 6)); return `<div class="row"><span>${C.envNom(S, id)}</span><span class="v-${x.etat}">${eur(x.dep)} / ${eur(x.budget)}</span></div>`; }).join('')}</div>`;
     } else {
       titre = C.JOURS[C.parse(d).getDay()] + ' ' + C.fr(d);
       const ops = S.ops.filter(o => o.date === d && !o.supprime && C.compte(o));
       const droit = C.ENV_JOUR.reduce((a, id) => a + C.budgetJour(S, id, d), 0), dep = C.ENV_JOUR.reduce((a, id) => a + C.depense(S, id, d, d), 0);
-      body = `<div class="row small" style="margin-top:6px"><span>Droit du jour (moyen)</span><b>${eur(droit)}</b></div><div class="row small"><span>Dépensé (3 enveloppes)</span><b class="${dep > droit ? 'v-rouge' : ''}">${eur(dep)}</b></div>` + (ops.length ? ops.map(opRow).join('') : '<p class="small muted">Aucune opération ce jour.</p>');
+      body = `<div class="row small" style="margin-top:6px"><span>Droit du jour (moyen)</span><b>${eur(droit)}</b></div><div class="row small"><span>Dépensé (enveloppes du jour)</span><b class="${dep > droit ? 'v-rouge' : ''}">${eur(dep)}</b></div>` + (ops.length ? ops.map(opRow).join('') : '<p class="small muted">Aucune opération ce jour.</p>');
     }
     return `<div class="seg">${[['mois', 'Mois'], ['semaine', 'Semaine'], ['jour', 'Jour']].map(([k, l]) => `<button data-a="cal" data-v="${k}" class="${U.cal === k ? 'on' : ''}">${l}</button>`).join('')}</div>${nav(titre)}<div style="margin-top:6px">${body}</div>
       <div class="legend"><span><i style="background:var(--ok)"></i>dans le budget</span><span><i style="background:var(--warn)"></i>limite</span><span><i style="background:var(--bad)"></i>dépassé</span><span><i style="background:var(--acc)"></i>prévu</span></div>`;
@@ -813,7 +818,7 @@ svg text{fill:var(--tx3);font-size:10px}
   function vTableaux() {
     const tb = TABS().find(x => x.id === U.tabOpen);
     if (!tb) {
-      const ICO = ['🏠', '🔨', '🎄', '🚗', '✈️', '🎁', '📁'];
+      const ICO = ['🏠', '🔨', '🛋️', '🪴', '🎄', '🎁', '🚗', '✈️', '👕', '👟', '🐾', '💻', '🩺', '📁'];
       return `${TABS().map(x => { const s = C.statsTableau(S, x.id), base = x.budget || (s.dep + s.prev) || 1; return `<div class="card" data-a="tabopen" data-v="${x.id}" style="cursor:pointer"><div class="row"><b>${h(x.icone)} ${h(x.nom)}</b><span class="tiny">${s.lignes} ligne${s.lignes > 1 ? 's' : ''} ›</span></div>
         <div class="small" style="margin-top:4px">Dépensé <b>${eur(s.dep)}</b>${s.prev ? ' · prévu ' + eur(s.prev) : ''}${x.budget ? ' · budget ' + eur(x.budget) : ''}</div>
         <div class="bar" style="height:6px"><i style="height:6px;width:${Math.min(100, s.dep / base * 100)}%;background:${x.budget && s.dep > x.budget ? 'var(--bad)' : 'var(--acc)'}"></i></div></div>`; }).join('') || `<div class="card small muted">Aucun tableau pour l'instant. Un tableau regroupe les dépenses d'un projet (travaux, Noël, vacances…), hors de ton budget du quotidien.</div>`}
@@ -878,7 +883,7 @@ svg text{fill:var(--tx3);font-size:10px}
   }
   function vPrevision() {
     const hz = horizon(), cpt = U.pCompte, cat = U.pCat;
-    if (cat === 'cumul') return `<div class="chips" style="margin-top:12px">${[['global', 'Vue globale'], ['cumul', 'Cumul'], ['fixe', 'Charges fixes'], ['epar', 'Épargne'], ['nour', 'Nourriture'], ['plai', 'Plaisirs'], ['tran', 'Transport'], ['impr', 'Imprévus']].map(([k, l]) => `<button class="chip ${cat === k ? 'on' : ''}" data-a="pcat" data-v="${k}">${l}</button>`).join('')}</div>${vCumul()}<div class="card" id="achat">${vAchat()}</div>`;
+    if (cat === 'cumul') return `<div class="chips" style="margin-top:12px">${[['global', 'Vue globale'], ['cumul', 'Cumul'], ['fixe', 'Charges fixes'], ['epar', 'Épargne'], ['nour', 'Nourriture'], ['plai', 'Plaisirs'], ['tran', 'Transport'], ['mais', 'Maison'], ['impr', 'Imprévus']].map(([k, l]) => `<button class="chip ${cat === k ? 'on' : ''}" data-a="pcat" data-v="${k}">${l}</button>`).join('')}</div>${vCumul()}<div class="card" id="achat">${vAchat()}</div>`;
     let chart = '', resume = '';
     const fixesDans = (a, b) => { let s = 0; for (let d = a; d <= b; d = C.addDays(d, 1)) S.settings.fixes.forEach(f => { if ((cpt === 'tous' || f.compte === cpt) && Number(d.slice(8)) === Math.min(f.jour, C.dim(d)) && !C.fixeVu(S, f, d.slice(0, 7)) && d >= C.today()) s += f.montant; }); return s; };
     const jours = (a, b) => C.diffDays(a, b) + 1;
@@ -916,7 +921,7 @@ svg text{fill:var(--tx3);font-size:10px}
     }
     const ev = C.projection(S, 'bp', C.addDays(C.today(), 21)).flatMap(p => p.ev.map(e => [p.d, ...e])).filter(e => cpt === 'tous' || e[3] === cpt).slice(0, 8);
     return `<div class="seg">${[['tous', 'Tous'], ['bp', 'Banque Pop'], ['rev', 'Revolut']].map(([k, l]) => `<button data-a="pcompte" data-v="${k}" class="${cpt === k ? 'on' : ''}">${l}</button>`).join('')}</div>
-      <div class="chips">${[['global', 'Vue globale'], ['cumul', 'Cumul'], ['fixe', 'Charges fixes'], ['epar', 'Épargne'], ['nour', 'Nourriture'], ['plai', 'Plaisirs'], ['tran', 'Transport'], ['impr', 'Imprévus']].map(([k, l]) => `<button class="chip ${cat === k ? 'on' : ''}" data-a="pcat" data-v="${k}">${l}</button>`).join('')}</div>
+      <div class="chips">${[['global', 'Vue globale'], ['cumul', 'Cumul'], ['fixe', 'Charges fixes'], ['epar', 'Épargne'], ['nour', 'Nourriture'], ['plai', 'Plaisirs'], ['tran', 'Transport'], ['mais', 'Maison'], ['impr', 'Imprévus']].map(([k, l]) => `<button class="chip ${cat === k ? 'on' : ''}" data-a="pcat" data-v="${k}">${l}</button>`).join('')}</div>
       <div class="seg">${[['j', 'Jour'], ['s', 'Semaine'], ['1m', '1 mois'], ['3m', '3 mois'], ['6m', '6 mois'], ['12m', '12 mois']].map(([k, l]) => `<button data-a="phz" data-v="${k}" class="${U.pHz === k ? 'on' : ''}">${l}</button>`).join('')}</div>
       <div class="card">${chart}<p class="small muted" style="margin:8px 0 0">${resume}</p></div>
       <div class="card" id="achat">${vAchat()}</div>
@@ -935,7 +940,7 @@ svg text{fill:var(--tx3);font-size:10px}
     return `<b>🛒 Je peux acheter ?</b>
       <div class="row" style="margin-top:8px"><input type="number" inputmode="decimal" min="0" step="0.01" placeholder="Montant" data-c="achat-m" value="${h(a.montant)}"><button class="btn-p" data-a="achat-test">Tester</button></div>
       <input type="text" placeholder="Quoi ? (facultatif)" data-c="achat-l" value="${h(a.libelle || '')}" style="margin-top:6px">
-      <label class="f">Type de dépense</label><div class="chips">${['nour', 'plai', 'tran', 'impr'].map(k => `<button class="chip ${a.env === k ? 'on' : ''}" data-a="achat-env" data-v="${k}">${C.envNom(S, k)}</button>`).join('')}</div>
+      <label class="f">Type de dépense</label><div class="chips">${['nour', 'plai', 'tran', 'mais', 'impr'].map(k => `<button class="chip ${a.env === k ? 'on' : ''}" data-a="achat-env" data-v="${k}">${C.envNom(S, k)}</button>`).join('')}</div>
       <label class="f">Payé avec</label><div class="chips">${[['rev', 'Revolut'], ['bp', 'Banque Pop'], ['esp', 'Espèces']].map(([k, l]) => `<button class="chip ${a.compte === k ? 'on' : ''}" data-a="achat-cpt" data-v="${k}">${l}</button>`).join('')}</div>
       <p class="tiny" id="achat-err" style="color:var(--bad)"></p>${res}`;
   }
@@ -1000,7 +1005,7 @@ svg text{fill:var(--tx3);font-size:10px}
         ${Object.keys(st.moisForces || {}).length ? `<p class="tiny">Mois forcés : ${Object.entries(st.moisForces).map(([ym, ty]) => C.MOIS_C[Number(ym.slice(5)) - 1] + ' ' + ym.slice(2, 4) + ' = ' + C.TYPES[ty].toLowerCase()).join(', ')} · <a href="#" data-a="mf-reset" style="color:var(--acc)">tout remettre en auto</a></p>` : ''}`)}
       ${R('rg', 'Règles de tri', st.regles.length + ' mots-clés', regles + '<p class="tiny">Une règle se crée aussi quand tu classes une opération dans Dépenses.</p>')}
       ${R('aide', 'Aide', 'mode d\'emploi', `<ol class="small muted" style="padding-left:18px;margin:0"><li>Chaque lundi, ouvre le <b>Bilan hebdo</b> depuis l'Accueil.</li><li>Importe tes relevés Banque Pop (CSV ou OFX) et Revolut (CSV), chacun avec son bouton.</li><li>Classe ou commente les dépenses non justifiées.</li><li>Vérifie les charges restantes, puis règle ton budget par jour et applique le virement de la semaine.</li><li>Avant un achat : « Je peux acheter ? ». Pense à sauvegarder sur ton Drive.</li></ol>`)}
-      ${R('ver', 'Historique des versions', 'v' + C.VERSION, C.VERSIONS.slice().reverse().map(v => `<div class="op small"><div class="row"><b>v${v.v}</b><span class="tiny">${v.date}</span></div><div class="muted">${h(v.notes)}</div></div>`).join(''))}
+      ${R('ver', 'Historique des versions', 'v' + C.VERSION, C.VERSIONS.slice().sort((a, b) => { const x = a.v.split('.').map(Number), y = b.v.split('.').map(Number); for (let i = 0; i < 3; i++) if ((x[i] || 0) !== (y[i] || 0)) return (y[i] || 0) - (x[i] || 0); return 0; }).map(v => `<div class="op small"><div class="row"><b>v${v.v}</b><span class="tiny">${v.date}</span></div><div class="muted">${h(v.notes)}</div></div>`).join(''))}
       <button style="width:100%;margin-top:16px;color:var(--bad)" data-a="reset">${U.confirm === 'reset' ? 'Confirmer : tout effacer sur cet appareil' : 'Effacer toutes les données'}</button>
       <p class="tiny" style="text-align:center">Suivi Comptes v${C.VERSION} · données stockées uniquement sur cet appareil</p>`;
   }
