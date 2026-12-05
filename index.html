@@ -72,10 +72,11 @@ svg text{fill:var(--tx3);font-size:10px}
 (function (root) {
   'use strict';
   const C = {};
-  C.VERSION = '1.4.1';
+  C.VERSION = '1.5';
   C.VERSIONS = [
     { v: '1.0', date: '29/11/2026', notes: "Première version : Accueil, Dépenses, Prévision, Bilan, Réglages · import CSV Revolut et OFX/CSV Banque Pop · comparaison saisies / relevé · export Excel · sauvegarde Drive · liste d'envies 48 h." },
     { v: '1.0.1', date: '29/11/2026', notes: 'Deux boutons d\'import séparés : relevé Banque Populaire et relevé Revolut, avec message clair si le fichier ne correspond pas à la banque choisie.' },
+    { v: '1.5', date: '05/12/2026', notes: "Tableaux de dépenses (Dépenses → Tableaux) : un carnet par projet (travaux, Noël…), avec lots, lignes prévues, totaux et export Excel · catégorie « Projet » pour ranger une dépense dans un tableau depuis le Bilan hebdo, la liste ou le formulaire · ces dépenses sont hors enveloppes · carte Projets dans le Bilan." },
     { v: '1.4.1', date: '05/12/2026', notes: "Scan de ticket retiré du formulaire (mis en pause : trop d'étapes pour le gain)." },
     { v: '1.4', date: '05/12/2026', notes: "Scanner un ticket de caisse : « Scanner du texte » de l'iPhone dans Ajouter une dépense ; l'appli repère le total, la date, l'enseigne et propose l'enveloppe. Gratuit et hors connexion." },
     { v: '1.3', date: '29/11/2026', notes: "Prévision « Cumul » sur 12 mois (report de la BP, Livret A cumulé, types de mois serré / normal / confortable calculés et modifiables) · charges annuelles et mois actifs (taxe foncière mensualisée) dans toutes les projections · catégories de charges · import d'un fichier privé de charges · budgets par type de mois dans les Réglages, avec mini mode d'emploi." },
@@ -141,14 +142,14 @@ svg text{fill:var(--tx3);font-size:10px}
       bp: { montant: 0, date: '2026-01-01', source: 'à renseigner' }, rev: { montant: 0, date: '2026-01-01', source: 'à renseigner' },
       res: { montant: 0, date: '2026-01-01', source: 'à renseigner' }, livA: { montant: 0, date: '2026-01-01', source: 'à renseigner' }, esp: { montant: 0, date: '2026-01-01', source: '' }
     },
-    ops: [], envies: [], comparaisons: [], derniereSauvegarde: null, enviesAbandonnees: 0, virementsSemaine: {}, bilans: {}, derniersImports: {}
+    ops: [], envies: [], comparaisons: [], derniereSauvegarde: null, enviesAbandonnees: 0, virementsSemaine: {}, bilans: {}, derniersImports: {}, tableaux: []
   });
 
   C.migrate = s => { const d = C.defaultState(); if (!s || typeof s !== 'object') return d; for (const k in d) if (!(k in s)) s[k] = d[k]; for (const k in d.settings) if (!(k in s.settings)) s.settings[k] = d.settings[k]; return s; };
 
   /* ---------- Budget ---------- */
   C.env = (S, id) => S.settings.enveloppes.find(e => e.id === id);
-  C.ENV_LABEL = { fixe: 'Charge fixe', revenu: 'Revenu', interne: 'Transfert interne', credit: 'Crédit', epar: 'Épargne', impr: 'Imprévus' };
+  C.ENV_LABEL = { projet: 'Projet', fixe: 'Charge fixe', revenu: 'Revenu', interne: 'Transfert interne', credit: 'Crédit', epar: 'Épargne', impr: 'Imprévus' };
   C.envNom = (S, id) => { const e = C.env(S, id); return e ? e.nom : (C.ENV_LABEL[id] || 'À classer'); };
   C.totalFixes = (S, compte) => S.settings.fixes.filter(f => !compte || f.compte === compte).reduce((a, f) => a + f.montant, 0);
   C.CATS = ['Maison', 'Voiture', 'Assurance', 'Télécom', 'Abonnement', 'Banque', 'Crédit', 'Impôts', 'Autre'];
@@ -278,7 +279,7 @@ svg text{fill:var(--tx3);font-size:10px}
     const reel = S.ops.filter(o => o.source === 'import' && o.montant < 0 && o.date >= from && o.date <= to && !hors.includes(o.env) && !o.supprime);
     const decl = S.ops.filter(o => o.source === 'manuel' && o.montant < 0 && o.date >= from && o.date <= to && !o.supprime);
     const rappr = new Set(S.ops.filter(o => o.rapproche).map(o => o.rapproche));
-    const nonJ = reel.filter(o => !rappr.has(o.id) && !o.justifie && !(o.commentaire || '').trim());
+    const nonJ = reel.filter(o => !rappr.has(o.id) && !o.justifie && o.env !== 'projet' && !(o.commentaire || '').trim());
     const just = reel.filter(o => !rappr.has(o.id) && (o.justifie || (o.commentaire || '').trim()));
     const d = -C.somme(decl), r = -C.somme(reel);
     return { from, to, declare: d, reel: r, ecart: r - d, nonJustifiees: nonJ, justifiees: just };
@@ -368,6 +369,17 @@ svg text{fill:var(--tx3);font-size:10px}
     for (const r of (S.settings.regles || [])) if (['nour', 'plai', 'tran'].includes(r.env) && C.regleMatch(r.motif, tout)) { env = r.env; break; }
     return { total, src, montants: montants.slice(0, 6), date, enseigne, env, lignes: L.length };
   };
+
+
+  /* ---------- v1.5 : tableaux de dépenses ---------- */
+  C.lignesTableau = (S, id) => S.ops.filter(o => C.compte(o) && o.env === 'projet' && o.tableauId === id).sort((a, b) => a.date < b.date ? 1 : -1);
+  C.statsTableau = (S, id, from, to) => {
+    const l = C.lignesTableau(S, id), t = C.today();
+    const dep = -C.somme(l.filter(o => o.date <= t && (!from || o.date >= from) && (!to || o.date <= to)));
+    const prev = -C.somme(l.filter(o => o.date > t));
+    return { lignes: l.length, dep, prev };
+  };
+  C.nouveauTableau = (S, nom, icone, budget) => { const t = { id: C.uid(), nom: nom || 'Nouveau tableau', icone: icone || '📁', budget: budget || null, lots: [] }; (S.tableaux = S.tableaux || []).push(t); return t; };
 
   /* ---------- Je peux acheter ? ---------- */
   C.peuxAcheter = (S, montant, envId, compteId) => {
@@ -511,7 +523,7 @@ svg text{fill:var(--tx3);font-size:10px}
     return { compte: compteId, from, to, conc, diff, jamais, nonTrouvees: rest, saisi, reel: reelT, ecart: reelT - saisi, top: top ? { env: top[0], montant: top[1] } : null };
   };
   C.validerComparaison = (S, cmp) => {
-    [...cmp.conc, ...cmp.diff].forEach(([s, r]) => { s.rapproche = r.id; if (s.env && !r.envManuel) r.env = s.env; if (s.commentaire && !r.commentaire) r.commentaire = s.commentaire; });
+    [...cmp.conc, ...cmp.diff].forEach(([s, r]) => { s.rapproche = r.id; if (s.env && !r.envManuel) { r.env = s.env; if (s.tableauId) { r.tableauId = s.tableauId; r.lot = s.lot; } } if (s.commentaire && !r.commentaire) r.commentaire = s.commentaire; });
     S.comparaisons.push({ date: C.today(), compte: cmp.compte, from: cmp.from, to: cmp.to, saisi: cmp.saisi, reel: cmp.reel, ecart: cmp.ecart, jamais: cmp.jamais.length, top: cmp.top });
   };
 
@@ -562,7 +574,8 @@ svg text{fill:var(--tx3);font-size:10px}
     const nomC = id => (S.settings.comptes.find(c => c.id === id) || {}).nom || id;
     const statutCmp = o => o.source === 'manuel' ? (o.rapproche ? 'Rapprochée du relevé' : (o.compte === 'esp' ? 'Espèces' : 'Non retrouvée / en attente')) : (S.ops.some(s => s.rapproche === o.id) ? 'Concordante' : o.justifie || (o.commentaire || '').trim() ? 'Justifiée' : 'Relevé seul');
     const ops = [...S.ops].filter(o => !o.supprime).sort((a, b) => a.date < b.date ? 1 : -1);
-    const r1 = [['Date', 'Libellé', 'Montant', 'Compte', 'Enveloppe', 'Origine', 'Statut', 'Comparaison', 'Commentaire']].concat(ops.map(o => [o.date, o.libelle, o.montant, nomC(o.compte), C.envNom(S, o.env), o.source === 'manuel' ? 'Saisie' : 'Relevé', o.date > C.today() ? 'Prévue' : (o.statut === 'attente' ? 'En attente' : 'Passée'), statutCmp(o), o.commentaire || '']));
+    const nomT = id => ((S.tableaux || []).find(t => t.id === id) || {}).nom || '';
+    const r1 = [['Date', 'Libellé', 'Montant', 'Compte', 'Enveloppe', 'Tableau', 'Lot', 'Origine', 'Statut', 'Comparaison', 'Commentaire']].concat(ops.map(o => [o.date, o.libelle, o.montant, nomC(o.compte), C.envNom(S, o.env), o.env === 'projet' ? nomT(o.tableauId) : '', o.env === 'projet' ? (o.lot || '') : '', o.source === 'manuel' ? 'Saisie' : 'Relevé', o.date > C.today() ? 'Prévue' : (o.statut === 'attente' ? 'En attente' : 'Passée'), statutCmp(o), o.commentaire || '']));
     const r2 = [['Date', 'Compte', 'Du', 'Au', 'Saisi', 'Réel', 'Écart', 'Jamais saisies', 'Enveloppe concernée']].concat(S.comparaisons.map(c => [c.date, nomC(c.compte), c.from, c.to, c.saisi, c.reel, c.ecart, c.jamais, c.top ? C.envNom(S, c.top.env) : '']));
     return C.xlsx([{ name: 'Opérations', rows: r1 }, { name: 'Comparaisons', rows: r2 }]);
   };
@@ -661,11 +674,19 @@ svg text{fill:var(--tx3);font-size:10px}
     <details class="card" ${U.calOpen ? 'open' : ''} data-t="calOpen"><summary>Calendrier</summary>${vCal()}</details>`;
   }
   function badge(ok, txt, warn) { return `<span class="tag ${ok ? '' : warn ? 'warn' : ''}" style="${ok ? 'background:var(--okbg);color:var(--ok)' : ''}">${txt}</span>`; }
+  const TABS = () => S.tableaux || [];
+  function projetPicker(o) {
+    const tb = TABS().find(x => x.id === o.tableauId);
+    return `<div style="margin-top:8px;background:var(--neu);border-radius:10px;padding:8px 10px"><div class="tiny" style="margin-bottom:4px">Dans quel tableau ?</div>
+      <div class="chips">${TABS().map(x => `<button class="chip ${o.tableauId === x.id ? 'on' : ''}" data-a="settab" data-v="${o.id}" data-x="${x.id}">${h(x.icone)} ${h(x.nom)}</button>`).join('')}</div>
+      ${tb && tb.lots.length ? `<div class="tiny" style="margin:8px 0 4px">Lot (facultatif)</div><div class="chips">${tb.lots.map(l => `<button class="chip ${o.lot === l ? 'on' : ''}" data-a="setlot" data-v="${o.id}" data-x="${h(l)}">${h(l)}</button>`).join('')}</div>` : ''}
+      <div class="row" style="margin-top:8px"><input placeholder="Nouveau tableau (ex. Travaux maison)" data-newtab="${o.id}" style="font-size:14px"><button data-a="newtab-op" data-v="${o.id}">＋</button></div></div>`;
+  }
   function justRow(o) {
     const open = U.open === o.id;
     let x = `<div class="op"><div class="row"><div data-a="open" data-v="${o.id}" style="flex:1;min-width:0;cursor:pointer"><div style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${h(o.libelle)} ${o.commentaire ? '💬' : ''}</div><div class="tiny">${C.fr(o.date)} <span class="tag ${o.env == null ? 'warn' : ''}">${h(C.envNom(S, o.env))}</span><span class="tag">${court(o.compte)}</span></div></div>
       <b class="small" style="white-space:nowrap">${eur(o.montant)}</b><label style="display:flex;align-items:center;padding:6px 0 6px 8px" aria-label="Justifiée"><input type="checkbox" data-just="${o.id}" style="width:22px;height:22px" ${o.justifie || (o.commentaire || '').trim() ? 'checked' : ''}></label></div>`;
-    if (open) x += `<div style="margin-top:6px"><div class="chips">${[...ENVS().map(e => [e.id, e.nom]), ['fixe', 'Charge fixe'], ['interne', 'Transfert interne']].map(([k, l]) => `<button class="chip ${o.env === k ? 'on' : ''}" data-a="setenv" data-v="${o.id}" data-x="${k}">${l}</button>`).join('')}</div>
+    if (open) x += `<div style="margin-top:6px"><div class="chips">${[...ENVS().map(e => [e.id, e.nom]), ['projet', '🔨 Projet'], ['fixe', 'Charge fixe'], ['interne', 'Transfert interne']].map(([k, l]) => `<button class="chip ${o.env === k ? 'on' : ''}" data-a="setenv" data-v="${o.id}" data-x="${k}">${l}</button>`).join('')}</div>${o.env === 'projet' ? projetPicker(o) : ''}
       <label class="f">Pourquoi ? (facultatif)</label><textarea rows="2" data-c="comment" data-v="${o.id}" placeholder="Ex. cadeau, achat prévu, remboursé…">${h(o.commentaire || '')}</textarea></div>`;
     return x + '</div>';
   }
@@ -763,7 +784,7 @@ svg text{fill:var(--tx3);font-size:10px}
       <span class="m ${o.montant > 0 ? 'pos' : 'neg'}">${eur(o.montant, true)}</span></div>`;
     if (o.commentaire && !open) x += `<div class="tiny" style="border-left:2px solid var(--bd2);padding-left:7px;margin-top:4px">${h(o.commentaire.slice(0, 90))}${o.commentaire.length > 90 ? '…' : ''}</div>`;
     if (open) {
-      x += `<div style="margin-top:8px"><div class="chips">${[...ENVS().map(e => [e.id, e.nom]), ['fixe', 'Charge fixe'], ['interne', 'Transfert interne'], ['revenu', 'Revenu']].map(([k, l]) => `<button class="chip ${env === k ? 'on' : ''}" data-a="setenv" data-v="${o.id}" data-x="${k}">${l}</button>`).join('')}</div>
+      x += `<div style="margin-top:8px"><div class="chips">${[...ENVS().map(e => [e.id, e.nom]), ['projet', '🔨 Projet'], ['fixe', 'Charge fixe'], ['interne', 'Transfert interne'], ['revenu', 'Revenu']].map(([k, l]) => `<button class="chip ${env === k ? 'on' : ''}" data-a="setenv" data-v="${o.id}" data-x="${k}">${l}</button>`).join('')}</div>${env === 'projet' ? projetPicker(o) : ''}
         ${o.source === 'import' && ac === false ? '' : ''}
         <label class="f">Commentaire</label><textarea rows="2" data-c="comment" data-v="${o.id}" placeholder="Pourquoi cette dépense ?">${h(o.commentaire || '')}</textarea>
         <div class="row" style="margin-top:8px"><label class="small"><input type="checkbox" data-c="regle" data-v="${o.id}" style="width:auto" checked> Retenir pour « ${h(C.norm(o.libelle).split(' ').slice(0, 2).join(' '))} »</label>
@@ -780,13 +801,44 @@ svg text{fill:var(--tx3);font-size:10px}
     const aClasser = S.ops.filter(o => !o.supprime && o.env == null).length;
     let body = '';
     if (U.dep === 'envies') body = vEnvies();
+    else if (U.dep === 'tableaux') body = vTableaux();
     else body = `<div class="card">${list.length ? list.slice(0, 200).map(opRow).join('') : `<p class="small muted">${U.dep === 'prevues' ? 'Aucune dépense prévue. Ajoute une dépense avec une date future.' : 'Aucune opération. Importe un relevé ou ajoute une dépense.'}</p>`}</div>
       ${U.dep === 'passees' ? `<label class="small muted"><input type="checkbox" data-c="internes" style="width:auto" ${U.internes ? 'checked' : ''}> Afficher les transferts internes et le crédit</label>` : ''}`;
     return `<button class="btn-p" style="width:100%;margin-top:12px" data-a="ajout">＋ Ajouter une dépense</button>
       <div class="grid2" style="margin-top:8px"><button data-a="import-bp">⬆ Relevé Banque Pop</button><button data-a="import-rev">⬆ Relevé Revolut</button></div>
       ${aClasser ? `<div class="verdict b-orange small" data-a="dep" data-v="passees">${aClasser} opération(s) à classer : touche-les pour choisir l'enveloppe.</div>` : ''}
-      <div class="seg">${[['passees', 'Passées'], ['prevues', 'Prévues'], ['envies', 'Envies (' + S.envies.length + ')']].map(([k, l]) => `<button data-a="dep" data-v="${k}" class="${U.dep === k ? 'on' : ''}">${l}</button>`).join('')}</div>${body}
-      <div class="row" style="margin-top:8px"><span class="tiny">Historique complet : ${S.ops.filter(o => o.source === 'manuel' && !o.supprime).length} saisies</span><button data-a="xlsx">Export Excel</button></div>`;
+      <div class="seg">${[['passees', 'Passées'], ['prevues', 'Prévues'], ['envies', 'Envies (' + S.envies.length + ')'], ['tableaux', 'Tableaux']].map(([k, l]) => `<button data-a="dep" data-v="${k}" class="${U.dep === k ? 'on' : ''}">${l}</button>`).join('')}</div>${body}
+      ${U.dep === 'tableaux' ? '' : `<div class="row" style="margin-top:8px"><span class="tiny">Historique complet : ${S.ops.filter(o => o.source === 'manuel' && !o.supprime).length} saisies</span><button data-a="xlsx">Export Excel</button></div>`}`;
+  }
+  function vTableaux() {
+    const tb = TABS().find(x => x.id === U.tabOpen);
+    if (!tb) {
+      const ICO = ['🏠', '🔨', '🎄', '🚗', '✈️', '🎁', '📁'];
+      return `${TABS().map(x => { const s = C.statsTableau(S, x.id), base = x.budget || (s.dep + s.prev) || 1; return `<div class="card" data-a="tabopen" data-v="${x.id}" style="cursor:pointer"><div class="row"><b>${h(x.icone)} ${h(x.nom)}</b><span class="tiny">${s.lignes} ligne${s.lignes > 1 ? 's' : ''} ›</span></div>
+        <div class="small" style="margin-top:4px">Dépensé <b>${eur(s.dep)}</b>${s.prev ? ' · prévu ' + eur(s.prev) : ''}${x.budget ? ' · budget ' + eur(x.budget) : ''}</div>
+        <div class="bar" style="height:6px"><i style="height:6px;width:${Math.min(100, s.dep / base * 100)}%;background:${x.budget && s.dep > x.budget ? 'var(--bad)' : 'var(--acc)'}"></i></div></div>`; }).join('') || `<div class="card small muted">Aucun tableau pour l'instant. Un tableau regroupe les dépenses d'un projet (travaux, Noël, vacances…), hors de ton budget du quotidien.</div>`}
+        <details class="card" ${TABS().length && !U.ntOpen ? '' : 'open'}><summary>＋ Nouveau tableau</summary>
+          <label class="f">Nom</label><input data-c="nt-nom" placeholder="Travaux maison">
+          <label class="f">Icône</label><div class="chips">${ICO.map(i => `<button class="chip ${U.ntIco === i ? 'on' : ''}" data-a="nt-ico" data-v="${i}">${i}</button>`).join('')}</div>
+          <label class="f">Budget (facultatif, €)</label><input type="number" min="0" step="10" data-c="nt-bud" placeholder="vide = pas de budget">
+          <p class="tiny" id="nt-err" style="color:var(--bad)"></p><button class="btn-p" style="width:100%" data-a="nt-save">Créer le tableau</button></details>`;
+    }
+    const s = C.statsTableau(S, tb.id), lignes = C.lignesTableau(S, tb.id).filter(o => !U.tabLot || o.lot === U.tabLot);
+    const vis = { dep: -C.somme(lignes.filter(o => o.date <= C.today())), prev: -C.somme(lignes.filter(o => o.date > C.today())) };
+    return `<div class="row" style="margin-top:10px"><button data-a="tabopen" data-v="">‹ Tableaux</button><button data-a="tab-xlsx" data-v="${tb.id}">Export Excel</button></div>
+      <h2 style="margin-bottom:6px">${h(tb.icone)} ${h(tb.nom)}</h2>
+      <div class="grid2"><div class="card" style="margin:0"><div class="tiny">Dépensé${U.tabLot ? ' · ' + h(U.tabLot) : ''}</div><div style="font-size:19px;font-weight:600">${eur(vis.dep)}</div></div><div class="card" style="margin:0"><div class="tiny">Prévu</div><div style="font-size:19px;font-weight:600;color:var(--acc)">${eur(vis.prev)}</div></div></div>
+      ${tb.budget ? `<p class="small" style="margin:8px 0 0">Budget ${eur(tb.budget)} · reste <b class="${tb.budget - s.dep - s.prev < 0 ? 'v-rouge' : 'v-vert'}">${eur(tb.budget - s.dep - s.prev)}</b> (prévus compris)</p>` : ''}
+      <div class="chips" style="margin-top:10px"><button class="chip ${!U.tabLot ? 'on' : ''}" data-a="tablot" data-v="">Tous</button>${tb.lots.map(l => `<button class="chip ${U.tabLot === l ? 'on' : ''}" data-a="tablot" data-v="${h(l)}">${h(l)}</button>`).join('')}</div>
+      <div class="row" style="margin-top:6px"><input placeholder="Nouveau lot (ex. Cuisine)" data-c="lot-nom" style="font-size:14px"><button data-a="lot-add" data-v="${tb.id}">＋ Lot</button></div>
+      <div class="card">${lignes.length ? lignes.map(o => opRow(o).replace('<span class="tag">' + court(o.compte), (o.date > C.today() ? '<span class="tag" style="background:var(--accbg);color:var(--acc)">prévu</span>' : '') + (o.lot ? '<span class="tag">' + h(o.lot) + '</span>' : '') + '<span class="tag">' + court(o.compte))).join('') : '<p class="small muted">Aucune ligne. Ajoute une dépense ici, ou range une dépense existante dans ce tableau avec la catégorie « Projet ».</p>'}</div>
+      <button class="btn-p" style="width:100%" data-a="tab-ligne" data-v="${tb.id}">＋ Ajouter une ligne</button>
+      <p class="tiny">Une date future = une ligne prévue (comptée dans la Prévision). Les dépenses d'un tableau sont hors enveloppes.</p>
+      <details class="card small"><summary>Modifier le tableau</summary>
+        <label class="f">Nom</label><input data-tabset="${tb.id}" data-k="nom" value="${h(tb.nom)}">
+        <label class="f">Budget (€, vide = aucun)</label><input type="number" min="0" data-tabset="${tb.id}" data-k="budget" value="${tb.budget || ''}">
+        ${tb.lots.length ? `<label class="f">Lots</label><div class="chips">${tb.lots.map((l, i) => `<span class="chip">${h(l)} <a href="#" data-a="lot-del" data-v="${tb.id}" data-x="${i}" style="color:var(--tx3);text-decoration:none">✕</a></span>`).join('')}</div>` : ''}
+        <button style="margin-top:10px;color:var(--bad)" data-a="tab-del" data-v="${tb.id}">${U.confirm === 'tabdel' + tb.id ? 'Confirmer : supprimer (les dépenses repassent « à classer »)' : 'Supprimer le tableau'}</button></details>`;
   }
   function vEnvies() {
     if (!S.envies.length) return `<div class="card small muted">Ta liste d'envies est vide. Depuis « Je peux acheter ? », mets un achat tentant en attente 48 h au lieu de l'acheter.${S.enviesAbandonnees ? `<br><b class="v-vert">${eur(S.enviesAbandonnees)} économisés</b> grâce aux envies abandonnées.` : ''}</div>`;
@@ -898,6 +950,7 @@ svg text{fill:var(--tx3);font-size:10px}
       <div class="tiny">Le trait = part de la période déjà écoulée. Barre au-delà du trait = tu dépenses plus vite que prévu.</div></div>
       <h3>Où est parti l'argent</h3><div class="card">${top.length ? top.map(([k, v]) => `<div class="small" style="margin:4px 0"><div class="row"><span>${h(k)}</span><b>${eur(v)}</b></div><div class="bar" style="height:5px"><i style="height:5px;width:${v / maxT * 100}%;background:var(--acc)"></i></div></div>`).join('') : '<p class="small muted">Pas encore de dépenses sur la période.</p>'}</div>
       <h3>Écarts saisies / relevés</h3><div class="card">${cmp.length ? cmp.map(c => `<div class="row small op"><span>${C.fr(c.from)}→${C.fr(c.to)} · ${court(c.compte)}<br><span class="tiny">${c.jamais} opération(s) jamais saisie(s)${c.top ? ', surtout ' + h(C.envNom(S, c.top.env)) : ''}</span></span><b class="${c.ecart > 1 ? 'v-rouge' : 'v-vert'}">${eur(c.ecart, true)}</b></div>`).join('') : '<p class="small muted">Les écarts apparaîtront après ta première comparaison (import d\'un relevé).</p>'}</div>
+      ${TABS().some(x => C.statsTableau(S, x.id, from, to).dep) ? `<h3>Projets</h3><div class="card">${TABS().map(x => [x, C.statsTableau(S, x.id, from, to)]).filter(([, st]) => st.dep).map(([x, st]) => `<div class="row small op"><span>${h(x.icone)} ${h(x.nom)}</span><b>${eur(st.dep)}</b></div>`).join('')}<p class="tiny" style="margin:6px 0 0">Hors enveloppes : ces dépenses n'entrent pas dans les jauges.</p></div>` : ''}
       ${S.enviesAbandonnees ? `<div class="card small">Envies abandonnées : <b class="v-vert">${eur(S.enviesAbandonnees)} économisés</b></div>` : ''}
 `;
   }
@@ -964,7 +1017,9 @@ svg text{fill:var(--tx3);font-size:10px}
       <div class="grid2" style="margin-top:10px"><div><label class="f">Montant (€)</label><input type="number" inputmode="decimal" step="0.01" min="0" data-c="f-m" value="${h(f.montant)}" placeholder="25,00"></div><div><label class="f">Date</label><input type="date" data-c="f-d" value="${f.date}"></div></div>
       <label class="f">Libellé</label><input data-c="f-l" value="${h(f.libelle)}" placeholder="Coiffeur">
       <label class="f">Compte</label><div class="chips">${[['rev', 'Revolut'], ['bp', 'Banque Pop'], ['esp', 'Espèces']].map(([k, l]) => `<button class="chip ${f.compte === k ? 'on' : ''}" data-a="f-cpt" data-v="${k}">${l}</button>`).join('')}</div>
-      <label class="f">Enveloppe</label><div class="chips">${ENVS().map(e => `<button class="chip ${f.env === e.id ? 'on' : ''}" data-a="f-env" data-v="${e.id}">${h(e.nom)}</button>`).join('')}</div>
+      <label class="f">Enveloppe</label><div class="chips">${ENVS().map(e => `<button class="chip ${f.env === e.id ? 'on' : ''}" data-a="f-env" data-v="${e.id}">${h(e.nom)}</button>`).join('')}<button class="chip ${f.env === 'projet' ? 'on' : ''}" data-a="f-env" data-v="projet">🔨 Projet</button></div>
+      ${f.env === 'projet' ? `<label class="f">Tableau</label>${TABS().length ? `<div class="chips">${TABS().map(x => `<button class="chip ${f.tableauId === x.id ? 'on' : ''}" data-a="f-tab" data-v="${x.id}">${h(x.icone)} ${h(x.nom)}</button>`).join('')}</div>` : '<p class="tiny">Crée d\'abord un tableau dans Dépenses → Tableaux.</p>'}
+        ${(TABS().find(x => x.id === f.tableauId) || { lots: [] }).lots.length ? `<label class="f">Lot (facultatif)</label><div class="chips">${TABS().find(x => x.id === f.tableauId).lots.map(l => `<button class="chip ${f.lot === l ? 'on' : ''}" data-a="f-lot" data-v="${h(l)}">${h(l)}</button>`).join('')}</div>` : ''}` : ''}
       <details style="margin-top:10px" ${f.commentaire ? 'open' : ''}><summary class="small" style="color:var(--acc);font-weight:500">💬 Ajouter un commentaire</summary><textarea rows="3" data-c="f-c" placeholder="Pour justifier une dépense un peu compliquée">${h(f.commentaire || '')}</textarea></details>
       <p class="tiny">Une date future range la dépense dans « Prévues ».</p><p class="tiny" id="f-err" style="color:var(--bad)"></p>
       <button class="btn-p" style="width:100%" data-a="f-save">Enregistrer</button>`;
@@ -1026,14 +1081,28 @@ svg text{fill:var(--tx3);font-size:10px}
     calday: v => { U.calDate = v; U.cal = 'jour'; render(); },
     dep: v => { U.dep = v; render(); },
     open: v => { U.open = U.open === v ? null : v; U.confirm = null; render(); },
-    setenv: (v, el) => { const o = S.ops.find(x => x.id === v); o.env = el.dataset.x; o.envManuel = true; const cb = document.querySelector(`[data-c="regle"][data-v="${v}"]`); if (cb && cb.checked && ['nour', 'plai', 'tran', 'epar', 'impr', 'interne'].includes(o.env)) { const motif = C.norm(o.libelle).split(' ').slice(0, 2).join(' '); S.settings.regles = S.settings.regles.filter(r => r.motif !== motif); S.settings.regles.unshift({ motif, env: o.env }); S.ops.forEach(x => { if (x.env == null && C.regleMatch(motif, x.libelle)) x.env = o.env; }); } commit(); },
+    setenv: (v, el) => { const o = S.ops.find(x => x.id === v); o.env = el.dataset.x; o.envManuel = true; if (o.env !== 'projet') { delete o.tableauId; delete o.lot; } else if (!o.tableauId && TABS().length === 1) o.tableauId = TABS()[0].id; const cb = document.querySelector(`[data-c="regle"][data-v="${v}"]`); if (cb && cb.checked && ['nour', 'plai', 'tran', 'epar', 'impr', 'interne'].includes(o.env)) { const motif = C.norm(o.libelle).split(' ').slice(0, 2).join(' '); S.settings.regles = S.settings.regles.filter(r => r.motif !== motif); S.settings.regles.unshift({ motif, env: o.env }); S.ops.forEach(x => { if (x.env == null && C.regleMatch(motif, x.libelle)) x.env = o.env; }); } commit(); },
     del: v => { if (U.confirm !== 'del' + v) { U.confirm = 'del' + v; return render(); } const o = S.ops.find(x => x.id === v); if (o.source === 'manuel') S.ops = S.ops.filter(x => x.id !== v); else o.supprime = true; U.open = null; U.confirm = null; commit(); toast('Opération supprimée'); },
     ajout: () => { U.form = { montant: '', date: C.today(), libelle: '', compte: 'rev', env: 'plai', commentaire: '' }; U.sheet = 'form'; render(); },
     close: () => { U.sheet = null; render(); },
     'f-mt': v => { lireForm(); U.form.montant = Number(v); render(); },
+    'f-tab': v => { lireForm(); U.form.tableauId = v; U.form.lot = null; render(); },
+    'f-lot': v => { lireForm(); U.form.lot = U.form.lot === v ? null : v; render(); },
+    settab: (v, el) => { const o = S.ops.find(x => x.id === v); o.tableauId = el.dataset.x; delete o.lot; commit(); },
+    setlot: (v, el) => { const o = S.ops.find(x => x.id === v); o.lot = o.lot === el.dataset.x ? undefined : el.dataset.x; commit(); },
+    'newtab-op': v => { const i = document.querySelector(`[data-newtab="${v}"]`), nom = i && i.value.trim(); if (!nom) return; const tb = C.nouveauTableau(S, nom, '📁'); S.ops.find(x => x.id === v).tableauId = tb.id; commit(); toast('Tableau « ' + nom + ' » créé'); },
+    tabopen: v => { U.tabOpen = v || null; U.tabLot = null; U.confirm = null; window.scrollTo(0, 0); render(); },
+    tablot: v => { U.tabLot = v || null; render(); },
+    'nt-ico': v => { U.ntIco = v; U.ntOpen = true; const n = document.querySelector('[data-c="nt-nom"]'), b = document.querySelector('[data-c="nt-bud"]'); U.ntNom = n && n.value; U.ntBud = b && b.value; render(); const n2 = document.querySelector('[data-c="nt-nom"]'), b2 = document.querySelector('[data-c="nt-bud"]'); if (n2) n2.value = U.ntNom || ''; if (b2) b2.value = U.ntBud || ''; },
+    'nt-save': () => { const nom = (document.querySelector('[data-c="nt-nom"]') || {}).value, bud = Number((document.querySelector('[data-c="nt-bud"]') || {}).value) || null; if (!nom || !nom.trim()) { $('#nt-err').textContent = 'Donne un nom au tableau'; return; } const tb = C.nouveauTableau(S, nom.trim(), U.ntIco || '📁', bud); U.ntIco = null; U.ntOpen = false; U.tabOpen = tb.id; commit(); toast('Tableau créé'); },
+    'lot-add': v => { const i = document.querySelector('[data-c="lot-nom"]'), nom = i && i.value.trim(); if (!nom) return; const tb = TABS().find(x => x.id === v); if (!tb.lots.includes(nom)) tb.lots.push(nom); commit(); },
+    'lot-del': (v, el) => { const tb = TABS().find(x => x.id === v), l = tb.lots[Number(el.dataset.x)]; tb.lots.splice(Number(el.dataset.x), 1); S.ops.forEach(o => { if (o.tableauId === v && o.lot === l) delete o.lot; }); if (U.tabLot === l) U.tabLot = null; commit(); },
+    'tab-ligne': v => { U.form = { montant: '', date: C.today(), libelle: '', compte: 'bp', env: 'projet', tableauId: v, lot: U.tabLot, commentaire: '' }; U.sheet = 'form'; render(); },
+    'tab-del': v => { if (U.confirm !== 'tabdel' + v) { U.confirm = 'tabdel' + v; return render(); } S.ops.forEach(o => { if (o.tableauId === v) { o.env = null; delete o.tableauId; delete o.lot; } }); S.tableaux = TABS().filter(x => x.id !== v); U.tabOpen = null; U.confirm = null; commit(); toast('Tableau supprimé'); },
+    'tab-xlsx': async v => { const tb = TABS().find(x => x.id === v), rows = [['Date', 'Libellé', 'Lot', 'Montant', 'Compte', 'Statut', 'Commentaire']].concat(C.lignesTableau(S, v).map(o => [o.date, o.libelle, o.lot || '', -o.montant, nomCompte(o.compte), o.date > C.today() ? 'Prévu' : 'Payé', o.commentaire || ''])); const b = new Blob([C.xlsx([{ name: tb.nom.slice(0, 30).replace(/[\\/?*\[\]:]/g, ' '), rows }])], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }); await partager(b, 'tableau-' + C.norm(tb.nom).toLowerCase().replace(/[^a-z0-9]+/g, '-') + '-' + C.today() + '.xlsx'); },
     'f-cpt': v => { lireForm(); U.form.compte = v; render(); },
-    'f-env': v => { lireForm(); U.form.env = v; render(); },
-    'f-save': () => { lireForm(); const f = U.form, m = parseFloat(String(f.montant).replace(',', '.')); if (!(m > 0)) { $('#f-err').textContent = 'Entre un montant d\'abord'; return; } if (!f.libelle.trim()) { $('#f-err').textContent = 'Entre un libellé'; return; } S.ops.push({ id: C.uid(), date: f.date || C.today(), libelle: f.libelle.trim(), montant: -Math.round(m * 100) / 100, compte: f.compte, env: f.env, source: 'manuel', commentaire: f.commentaire.trim() }); U.sheet = null; commit(); toast(f.date > C.today() ? 'Ajoutée aux dépenses prévues' : 'Dépense enregistrée'); },
+    'f-env': v => { lireForm(); U.form.env = v; if (v === 'projet' && !U.form.tableauId && TABS().length === 1) U.form.tableauId = TABS()[0].id; render(); },
+    'f-save': () => { lireForm(); const f = U.form, m = parseFloat(String(f.montant).replace(',', '.')); if (!(m > 0)) { $('#f-err').textContent = 'Entre un montant d\'abord'; return; } if (!f.libelle.trim()) { $('#f-err').textContent = 'Entre un libellé'; return; } if (f.env === 'projet' && !f.tableauId) { $('#f-err').textContent = 'Choisis un tableau'; return; } const no = { id: C.uid(), date: f.date || C.today(), libelle: f.libelle.trim(), montant: -Math.round(m * 100) / 100, compte: f.compte, env: f.env, source: 'manuel', commentaire: f.commentaire.trim() }; if (f.env === 'projet') { no.tableauId = f.tableauId; if (f.lot) no.lot = f.lot; } S.ops.push(no); U.sheet = null; commit(); toast(f.date > C.today() ? 'Ajoutée aux dépenses prévues' : 'Dépense enregistrée'); },
     'import-bp': () => pick('.csv,.ofx,.txt,text/csv', (txt, nom) => doImport(txt, nom, 'bp')),
     'import-rev': () => pick('.csv,text/csv', (txt, nom) => doImport(txt, nom, 'rev')),
     'nt-esp': v => { const o = S.ops.find(x => x.id === v); o.compte = 'esp'; U.importRes.cmp.nonTrouvees = U.importRes.cmp.nonTrouvees.filter(x => x.id !== v); U.importRes.cmp.saisi += o.montant; U.importRes.cmp.ecart = U.importRes.cmp.reel - U.importRes.cmp.saisi; commit(); },
@@ -1093,6 +1162,7 @@ svg text{fill:var(--tx3);font-size:10px}
     if (d.tm) { S.settings.typesMois[d.tm] = Number(el.value) || 0; return commit(); }
     if (d.fx !== undefined) { const f = S.settings.fixes[Number(d.fx)]; f[d.k] = d.k === 'cible' ? (el.value === '' ? null : Number(el.value)) : ['montant', 'jour'].includes(d.k) ? Number(el.value) : el.value; return commit(); }
     if (d.just) { const o = S.ops.find(x => x.id === d.just); o.justifie = el.checked ? C.today() : null; if (!el.checked) { o.commentaire = ''; C.bilanSemaine(S).ana = false; } return commit(); }
+    if (d.tabset) { const tb = TABS().find(x => x.id === d.tabset); tb[d.k] = d.k === 'budget' ? (Number(el.value) || null) : (el.value.trim() || tb.nom); return commit(); }
     if (d.sd) { S.settings[d.sd] = el.value || null; return commit(); }
     if (d.set) { S.settings[d.set] = el.checked; return commit(); }
     if (d.sim && d.sim !== 'bj') { if (d.sim === 'ev') C.bilanSemaine(S).ev = Number(el.value) || 0; else U.sim[d.sim] = d.sim === 'resil' ? el.checked : Number(el.value) || 0; save(); const o = $('#sim-out'); if (o) o.innerHTML = simOut(U.sim); return; }
